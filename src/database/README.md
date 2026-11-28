@@ -36,7 +36,7 @@ A failed upgrade rolls back its changes. A newer-than-supported schema is
 rejected, never downgraded or erased. Migration files must not launch background
 work or modify previously shipped steps.
 
-The current schema version is five. [Migration 1](./migrations/001-money-sources.ts)
+The current schema version is seven. [Migration 1](./migrations/001-money-sources.ts)
 creates `money_sources` and an active-list ordering index; [migration 2](./migrations/002-transactions.ts)
 creates `transactions`, its source/date and type/date indexes, and its
 foreign-key constraint; [migration 3](./migrations/003-voided-transactions.ts)
@@ -44,8 +44,12 @@ adds the `is_voided` flag to `transactions` for the void-and-reverse correction
 policy; [migration 4](./migrations/004-transfer-link.ts) adds the `transfer_id`
 column linking the two rows of an atomic transfer; [migration 5](./migrations/005-reconciliations.ts)
 creates `reconciliations`, recording a balance reconciliation event with its
-linked adjustment transaction. No migration seeds financial data. Existing
-version-zero through version-four databases upgrade without a reset.
+linked adjustment transaction; [migration 6](./migrations/006-emi-schedules.ts)
+creates `emi_schedules` for recurring payment commitments;
+[migration 7](./migrations/007-emi-payments.ts) creates `emi_payments`, linking an
+EMI instalment to the expense transaction that settled it. No migration seeds
+financial data. Existing version-zero through version-six databases upgrade
+without a reset.
 
 ## Money-source repository
 
@@ -100,6 +104,14 @@ write/read layer. It currently supports:
   the tracked and entered balances differ, creates the linked adjustment
   transaction in the same queued transaction. Returns `{ reconciliation,
   adjustment }`. Rejects archived/unknown sources.
+- `createEmiPayment({ scheduleId, occurrenceNumber, amountMinor, occurredAt,
+  description? })` settles one EMI instalment by creating an expense transaction
+  and linking it from `emi_payments` in a single queued transaction. Returns
+  `{ payment, transaction }`. Rejects an occurrence that is already paid
+  (checked in-transaction, with the unique index as the final guard) and
+  archived/unknown sources or schedules.
+- `listEmiPayments(scheduleId)` returns the recorded payments for one schedule,
+  newest first, so screens can derive which occurrences are paid.
 
 Amounts are positive safe-integer minor units; opening balances remain the only
 signed money values. The repository trims optional/required text, canonicalizes
@@ -123,7 +135,9 @@ Transaction checks cover expense/adjustment creation, validation, constraints,
 ordering/filtering, the minimal ledger projection, archived-source write
 blocking, historical references, concurrent writes, ledger-to-balance
 integration, void-and-reverse corrections, version-one upgrades, rollback, and
-file persistence. The tests do not run the Expo native bridge.
+file persistence. EMI payment checks cover atomic expense-plus-link persistence,
+balance effect, already-paid rejection, invalid/unavailable inputs, and
+close/reopen survival. The tests do not run the Expo native bridge.
 
 [The browser smoke entry](../../scripts/database-smoke.web.ts) is a separate
 development-only bundle, not a route or an app import. It uses databases named

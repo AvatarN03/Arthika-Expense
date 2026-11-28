@@ -23,12 +23,13 @@ test("production migrations initialize repeatedly with no seeded financial data"
           db.getFirstAsync("PRAGMA user_version"),
         )
       ).user_version,
-      6,
+      7,
     );
     const tables = await client.withSession((db) =>
       db.getAllAsync("SELECT name FROM sqlite_master WHERE type = 'table'"),
     );
     assert.deepEqual(tables.map((row) => row.name).sort(), [
+      "emi_payments",
       "emi_schedules",
       "money_sources",
       "reconciliations",

@@ -1,6 +1,38 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 6.3 source balance update flow
+## Latest checkpoint: Phase 7.6 atomic payment-to-expense linking
+
+- Added migration 7 creating the `emi_payments` table (schema version 7),
+  linking a schedule and occurrence number to the expense transaction that
+  settled the instalment. A unique `(schedule_id, occurrence_number)` index
+  enforces one payment per instalment; existing version-six databases upgrade
+  without a reset. Existing version-zero-through-six upgrade paths remain
+  covered by the migration runner.
+- Added `createEmiPayment` to the transaction repository. It validates the
+  occurrence number and amount, checks the schedule/source are available, and
+  in a single queued transaction inserts the linked `expense` debit row plus
+  the `emi_payments` link referencing it, returning `{ payment, transaction }`.
+  An already-paid occurrence is rejected in-transaction (with the unique index
+  as the final guard), so a double tap can never post a second expense row.
+  `listEmiPayments(scheduleId)` reads the payments for one schedule so screens
+  can derive which occurrences are paid without mirroring a cached flag.
+- The EMI list screen now loads payments per schedule, feeds `isPaid` into
+  `calculateOccurrenceStatus`, and wires the "Mark paid" button on each
+  occurrence card to `createEmiPayment` (with a marking state and error
+  surfacing through the existing action-error banner), then refreshes. Paid
+  occurrences move to the Past section instead of showing the button.
+- No new schema version changes source rules: paid instalments reduce the
+  source balance as an expense, matching the established ledger, and remain in
+  type `expense` for Activity.
+- Thirty-eight database tests (including four new EMI payment tests: atomic
+  expense-plus-link and balance effect, already-paid rejection, invalid and
+  unavailable input rejection, and close/reopen survival) and seventy-seven
+  domain/helper tests pass. TypeScript and lint pass.
+- Interactive browser persistence and Android/Expo Go checks remain pending.
+- Next proposed subtask: Phase 7.7 upcoming commitment calculations, after
+  review.
+
+## Previous checkpoint: Phase 6.3 source balance update flow
 
 - Wired the Sources screen's previously disabled "Update balance" button into a
   real source balance update flow via the new
@@ -429,10 +461,12 @@ Direct SQLite, its connection/migration foundation, the money-source and
 transaction schemas/repositories, the pure balance calculation, the
 database-backed Sources screen, restart persistence verification, expense
 domain validation, expense creation persistence, the database-backed Home
-screen, the void-and-reverse correction policy with expense detail, and the
-pure transfer domain rules, atomic transfer persistence, a transfer form,
-transfer activity/source-effect display, transfer verification, the pure
-reconciliation calculation, atomic reconciliation/adjustment persistence, and
-the source balance update flow are implemented. Cash reconciliation flow
-(Phase 6.4) and EMI persistence remain unimplemented. Android runtime checks
-remain pending. Do not start Phase 6.4 automatically.
+screen, the void-and-reverse correction policy with expense detail, the pure
+transfer domain rules, atomic transfer persistence, a transfer form, transfer
+activity/source-effect display, transfer verification, the pure reconciliation
+calculation, atomic reconciliation/adjustment persistence, the source balance
+update flow, the cash reconciliation flow (6.4), EMI schedule persistence and
+management (7.1–7.5), and atomic EMI payment-to-expense linking (7.6) are
+implemented. Upcoming commitment calculations (7.7), the Home commitment
+horizon (7.8), and shortfall warnings (7.9) remain. Android runtime checks
+remain pending. Do not start Phase 7.7 automatically.

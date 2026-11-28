@@ -22,6 +22,7 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { EditEmi } from "@/components/emis/edit-emi";
 import { Spacing, Radii } from "@/constants/theme";
 import { useDatabase } from "@/database/database-provider";
+import { createTransactionRepository, type EmiPayment } from "@/database/repositories/transactions";
 import {
   createEmiScheduleRepository,
   type CreateEmiSchedule,
@@ -79,9 +80,11 @@ export default function EmisScreen() {
   const client = useDatabase();
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
 
   const [schedules, setSchedules] = useState<EmiSchedule[]>([]);
   const [sources, setSources] = useState<MoneySource[]>([]);
+  const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -93,10 +96,15 @@ export default function EmisScreen() {
   useEffect(() => {
     let active = true;
     Promise.all([emiRepository.list(), sourceRepository.list()])
-      .then(([emiList, sourceList]) => {
+      .then(async ([emiList, sourceList]) => {
         if (!active) return;
         setSchedules(emiList);
         setSources(sourceList);
+        const paymentsPerSchedule = await Promise.all(
+          emiList.map((schedule) => transactionRepository.listEmiPayments(schedule.id)),
+        );
+        if (!active) return;
+        setEmiPayments(paymentsPerSchedule.flat());
         setLoadError(null);
       })
       .catch((cause: unknown) => {
@@ -107,7 +115,7 @@ export default function EmisScreen() {
         if (active) setIsLoading(false);
       });
     return () => { active = false; };
-  }, [emiRepository, sourceRepository, refreshKey]);
+  }, [emiRepository, sourceRepository, transactionRepository, refreshKey]);
 
   function refresh() {
     setIsLoading(true);
@@ -125,6 +133,11 @@ export default function EmisScreen() {
     [schedules, editTargetId],
   );
 
+  const paidKeys = useMemo(
+    () => new Set(emiPayments.map((p) => `${p.scheduleId}:${p.occurrenceNumber}`)),
+    [emiPayments],
+  );
+
   const { activeRows, pastRows, totalUpcomingMinor, upcomingCurrency } = useMemo(() => {
     const today = localToday();
     const horizon = horizonDate();
@@ -138,7 +151,12 @@ export default function EmisScreen() {
         horizon,
       );
       for (const occ of occurrences) {
-        const status = calculateOccurrenceStatus({ dueDate: occ.dueDate, isPaid: false, isSkipped: false, today });
+        const status = calculateOccurrenceStatus({
+          dueDate: occ.dueDate,
+          isPaid: paidKeys.has(`${schedule.id}:${occ.occurrenceNumber}`),
+          isSkipped: false,
+          today,
+        });
         const row: OccurrenceRow = { schedule, occurrence: occ, status };
         if (status === "paid" || status === "skipped") { past.push(row); } else { active.push(row); }
       }
@@ -156,7 +174,7 @@ export default function EmisScreen() {
     const total = sameCurrency ? unpaid.reduce((sum, r) => sum + r.schedule.amountMinor, 0) : 0;
 
     return { activeRows: active, pastRows: past, totalUpcomingMinor: total, upcomingCurrency: currency };
-  }, [schedules, sources]);
+  }, [schedules, sources, paidKeys]);
 
   const visibleSchedules = useMemo(
     () => schedules.filter((s) => showCompleted || s.status !== "completed"),
@@ -181,6 +199,22 @@ export default function EmisScreen() {
   async function handleCreate(input: CreateEmiSchedule) {
     await emiRepository.create(input);
     refresh();
+  }
+
+  async function handleMarkPaid(row: OccurrenceRow): Promise<void> {
+    setActionError(null);
+    try {
+      await transactionRepository.createEmiPayment({
+        scheduleId: row.schedule.id,
+        occurrenceNumber: row.occurrence.occurrenceNumber,
+        amountMinor: row.schedule.amountMinor,
+        occurredAt: new Date().toISOString(),
+        description: `EMI: ${row.schedule.name}`,
+      });
+      await refresh();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Unable to mark this EMI instalment as paid.");
+    }
   }
 
   return (
@@ -249,6 +283,7 @@ export default function EmisScreen() {
                         key={`${row.schedule.id}-${row.occurrence.occurrenceNumber}`}
                         row={row}
                         sourceName={sourceNameById.get(row.schedule.sourceId) ?? row.schedule.sourceId}
+                        onMarkPaid={() => handleMarkPaid(row)}
                       />
                     ))}
                   </View>
@@ -265,6 +300,7 @@ export default function EmisScreen() {
                         key={`${row.schedule.id}-${row.occurrence.occurrenceNumber}`}
                         row={row}
                         sourceName={sourceNameById.get(row.schedule.sourceId) ?? row.schedule.sourceId}
+                        onMarkPaid={() => handleMarkPaid(row)}
                       />
                     ))}
                   </View>
@@ -333,9 +369,21 @@ export default function EmisScreen() {
 
 // ── Occurrence card ───────────────────────────────────────────────────────────
 
-function OccurrenceCard({ row, sourceName }: { row: OccurrenceRow; sourceName: string }) {
+function OccurrenceCard({ row, sourceName, onMarkPaid }: { row: OccurrenceRow; sourceName: string; onMarkPaid: (row: OccurrenceRow) => Promise<void> }) {
   const theme = useTheme();
   const { schedule, occurrence, status } = row;
+  const [isMarking, setIsMarking] = useState(false);
+
+  async function handlePress() {
+    if (isMarking) return;
+    setIsMarking(true);
+    try {
+      await onMarkPaid(row);
+    } finally {
+      setIsMarking(false);
+    }
+  }
+
   return (
     <Card style={styles.emiCard}>
       <View style={styles.emiHeader}>
@@ -354,7 +402,7 @@ function OccurrenceCard({ row, sourceName }: { row: OccurrenceRow; sourceName: s
       <View style={styles.emiFooter}>
         <ThemedText type="heading">{formatMinor(schedule.amountMinor, schedule.currencyCode)}</ThemedText>
         {(status === "upcoming" || status === "due-today" || status === "overdue") && (
-          <Button label="Mark paid" variant="secondary" onPress={() => { /* Phase 7.6 */ }} />
+          <Button label={isMarking ? "Marking..." : "Mark paid"} variant="secondary" onPress={() => { void handlePress(); }} disabled={isMarking} />
         )}
       </View>
     </Card>

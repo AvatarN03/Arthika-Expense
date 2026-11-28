@@ -5,6 +5,7 @@ import { addVoidedToTransactions } from "./003-voided-transactions";
 import { addTransferLink } from "./004-transfer-link";
 import { createReconciliations } from "./005-reconciliations";
 import { createEmiSchedules } from "./006-emi-schedules";
+import { createEmiPayments } from "./007-emi-payments";
 
 export type Migration = {
   version: number;
@@ -19,6 +20,7 @@ export const migrations: readonly Migration[] = [
   { version: 4, name: "transfer-link", up: addTransferLink },
   { version: 5, name: "reconciliations", up: createReconciliations },
   { version: 6, name: "emi-schedules", up: createEmiSchedules },
+  { version: 7, name: "emi-payments", up: createEmiPayments },
 ];
 
 export async function migrateDatabase(

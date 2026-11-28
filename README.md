@@ -51,11 +51,12 @@ The app foundation and database infrastructure are implemented.
 - Cash reconciliation flow with denomination helper via "Count cash" sheet
 - Reconciliation history sheet per source with balance before/after and difference
 - Activity screen annotation: reconciliation adjustments show "Balance reconciliation" with source name
-- EMI schedule migration (schema v6) and repository (create, list, getById, updateDetails, setStatus)
+- EMI schedule migration (schema v7) and repository (create, list, getById, updateDetails, setStatus)
 - Pure EMI occurrence generation (generateOccurrences): monthly/weekly/quarterly, leap-year clamping, horizon filtering, safety cap
 - Pure EMI occurrence status calculation (calculateOccurrenceStatus): paid > skipped > due-today > overdue > upcoming, with label/color maps
 - Database-backed EMI screen: real schedules, 90-day horizon, occurrence status, active/past sections
 - EMI schedule management: edit name/amount/instalments/notes (EditEmi sheet), pause/resume/complete actions, completed hidden by default with toggle
+- Atomic EMI payment-to-expense linking (schema migration): marking an instalment paid creates the linked expense and a one-per-occurrence payment record in a single transaction
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
@@ -64,14 +65,13 @@ The app foundation and database infrastructure are implemented.
 
 ### In progress or not yet implemented
 
-- EMI create/edit/pause/resume/complete UI and atomic payment-to-expense linking (Phase 7.5+)
 - Commitment and shortfall calculations
 - Privacy masking
 - PIN/biometric app lock
 - Notifications
 - Backup and restore
 
-Sources, Home, and Activity now read and write the local database, and Add Expense and Transfer persist to the ledger. EMIs and Settings still contain representative or placeholder UI.
+Sources, Home, Activity, and EMIs now read and write the local database: Add Expense, Transfer, reconciliation, and EMI payments persist to the ledger. Settings still contains representative or placeholder UI.
 
 For the detailed product scope, see [PRD](docs/PRD.md) and [functional requirements](docs/FEATURES.md). For implementation status, see [progress](docs/PROGRESS.md) and [roadmap](docs/ROADMAP.md).
 

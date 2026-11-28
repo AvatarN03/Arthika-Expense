@@ -16,6 +16,9 @@ const {
 const {
   createTransactionRepository,
 } = require("../src/database/repositories/transactions.ts");
+const {
+  createEmiScheduleRepository,
+} = require("../src/database/repositories/emi-schedules.ts");
 const { calculateTrackedBalances } = require("../src/domain/balance.ts");
 const { validateExpense } = require("../src/domain/expense.ts");
 const { parseMajorToMinor } = require("../src/lib/money.ts");
@@ -435,7 +438,7 @@ test("version one upgrades to transactions without changing existing sources", a
           db.getFirstAsync("PRAGMA user_version"),
         )
       ).user_version,
-      6,
+      7,
     );
     assert.deepEqual(await sources.getById(source.id), source);
     assert.deepEqual(await createTransactionRepository(client).list(), []);
