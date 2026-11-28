@@ -54,7 +54,8 @@ The app foundation and database infrastructure are implemented.
 - EMI schedule migration (schema v6) and repository (create, list, getById, updateDetails, setStatus)
 - Pure EMI occurrence generation (generateOccurrences): monthly/weekly/quarterly, leap-year clamping, horizon filtering, safety cap
 - Pure EMI occurrence status calculation (calculateOccurrenceStatus): paid > skipped > due-today > overdue > upcoming, with label/color maps
-- Database-backed EMI screen: loads real schedules, generates occurrences within 90-day horizon, derives status per occurrence, shows active/past sections with real amounts
+- Database-backed EMI screen: real schedules, 90-day horizon, occurrence status, active/past sections
+- EMI schedule management: edit name/amount/instalments/notes (EditEmi sheet), pause/resume/complete actions, completed hidden by default with toggle
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
