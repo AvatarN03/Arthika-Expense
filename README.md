@@ -53,6 +53,7 @@ The app foundation and database infrastructure are implemented.
 - Activity screen annotation: reconciliation adjustments show "Balance reconciliation" with source name
 - EMI schedule migration (schema v6) and repository (create, list, getById, updateDetails, setStatus)
 - Pure EMI occurrence generation (generateOccurrences): monthly/weekly/quarterly, leap-year clamping, horizon filtering, safety cap
+- Pure EMI occurrence status calculation (calculateOccurrenceStatus): paid > skipped > due-today > overdue > upcoming, with label/color maps
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
@@ -61,7 +62,7 @@ The app foundation and database infrastructure are implemented.
 
 ### In progress or not yet implemented
 
-- EMI occurrence status calculation and UI (Phase 7.3+)
+- EMI list/detail UI and create/edit/pause/resume/complete (Phase 7.4+)
 - Commitment and shortfall calculations
 - Privacy masking
 - PIN/biometric app lock
