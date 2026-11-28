@@ -1,80 +1,223 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from "react";
 import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+    ActivityIndicator,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { AmountDisplay } from '@/components/ui/amount-display';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Input } from '@/components/ui/input';
-import { SectionHeader } from '@/components/ui/section-header';
-import { Spacing, Radii } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { ThemedText } from "@/components/themed-text";
+import { ThemedView } from "@/components/themed-view";
+import { AmountDisplay } from "@/components/ui/amount-display";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { SectionHeader } from "@/components/ui/section-header";
+import { Radii, Spacing } from "@/constants/theme";
+import { useDatabase } from "@/database/database-provider";
+import {
+    createEmiScheduleRepository,
+    type CreateEmiSchedule,
+    type EmiFrequency,
+    type EmiSchedule,
+} from "@/database/repositories/emi-schedules";
+import {
+    createMoneySourceRepository,
+    type MoneySource,
+} from "@/database/repositories/money-sources";
+import {
+    generateOccurrences,
+    type EmiOccurrence,
+} from "@/domain/emi-occurrences";
+import {
+    calculateOccurrenceStatus,
+    occurrenceStatusColor,
+    occurrenceStatusLabel,
+    type OccurrenceStatus,
+} from "@/domain/emi-status";
+import { useTheme } from "@/hooks/use-theme";
+import { formatMinor, parseMajorToMinor } from "@/lib/money";
 
-type EmiStatus = 'upcoming' | 'due-today' | 'overdue' | 'paid' | 'skipped';
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
-type Emi = {
-  id: string;
-  name: string;
-  amount: string;
-  dueDate: string;
-  status: EmiStatus;
-  source: string;
+/** Returns today's date as YYYY-MM-DD in the device's local timezone. */
+function localToday(): string {
+  // en-CA locale reliably formats as YYYY-MM-DD
+  return new Date().toLocaleDateString("en-CA");
+}
+
+/** Horizon for showing upcoming occurrences: 90 days from today. */
+function horizonDate(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 90);
+  return d.toLocaleDateString("en-CA");
+}
+
+function formatDueDate(yyyyMmDd: string): string {
+  const [y, m, day] = yyyyMmDd.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, day));
+  return d.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+type OccurrenceRow = {
+  schedule: EmiSchedule;
+  occurrence: EmiOccurrence;
+  status: OccurrenceStatus;
 };
 
-const statusLabel: Record<EmiStatus, string> = {
-  upcoming: 'Upcoming',
-  'due-today': 'Due today',
-  overdue: 'Overdue',
-  paid: 'Paid',
-  skipped: 'Skipped',
-};
-
-const statusColor: Record<EmiStatus, 'textSecondary' | 'warning' | 'destructive' | 'positive' | 'textSecondary'> = {
-  upcoming: 'textSecondary',
-  'due-today': 'warning',
-  overdue: 'destructive',
-  paid: 'positive',
-  skipped: 'textSecondary',
-};
-
-const initialEmis: Emi[] = [
-  { id: '1', name: 'Home loan EMI', amount: '₹24,000', dueDate: '28 Nov 2026', status: 'upcoming', source: 'Main bank account' },
-  { id: '2', name: 'Car loan EMI', amount: '₹8,500', dueDate: '30 Nov 2026', status: 'upcoming', source: 'Main bank account' },
-  { id: '3', name: 'Phone EMI', amount: '₹2,200', dueDate: '22 Nov 2026', status: 'due-today', source: 'Everyday cash' },
-  { id: '4', name: 'Insurance premium', amount: '₹6,000', dueDate: '10 Nov 2026', status: 'overdue', source: 'Main bank account' },
-];
+// ── Main screen ───────────────────────────────────────────────────────────────
 
 export default function EmisScreen() {
   const theme = useTheme();
-  const [emis, setEmis] = useState<Emi[]>(initialEmis);
+  const client = useDatabase();
+  const emiRepository = useMemo(
+    () => createEmiScheduleRepository(client),
+    [client],
+  );
+  const sourceRepository = useMemo(
+    () => createMoneySourceRepository(client),
+    [client],
+  );
+
+  const [schedules, setSchedules] = useState<EmiSchedule[]>([]);
+  const [sources, setSources] = useState<MoneySource[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isAddVisible, setAddVisible] = useState(false);
 
-  const upcoming = emis.filter((e) => e.status === 'upcoming' || e.status === 'due-today' || e.status === 'overdue');
+  useEffect(() => {
+    let active = true;
+    Promise.all([emiRepository.list(), sourceRepository.list()])
+      .then(([emiList, sourceList]) => {
+        if (!active) return;
+        setSchedules(emiList);
+        setSources(sourceList);
+        setLoadError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setLoadError(
+          cause instanceof Error
+            ? cause.message
+            : "Unable to load EMI schedules.",
+        );
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [emiRepository, sourceRepository, refreshKey]);
 
-  function handleMarkPaid(id: string) {
-    setEmis((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, status: 'paid' } : e)),
-    );
+  function refresh() {
+    setIsLoading(true);
+    setLoadError(null);
+    setRefreshKey((v) => v + 1);
   }
 
-  function handleAdd(emi: Emi) {
-    setEmis((prev) => [...prev, emi]);
-    setAddVisible(false);
+  const sourceNameById = useMemo(
+    () => new Map(sources.map((s) => [s.id, s.name])),
+    [sources],
+  );
+
+  // Generate all occurrences within the horizon for active/paused schedules,
+  // derive each occurrence's status, and split into active vs past rows.
+  const { activeRows, pastRows, totalUpcomingMinor, upcomingCurrency } =
+    useMemo(() => {
+      const today = localToday();
+      const horizon = horizonDate();
+      const active: OccurrenceRow[] = [];
+      const past: OccurrenceRow[] = [];
+
+      for (const schedule of schedules) {
+        if (schedule.status === "completed") continue;
+        const occurrences = generateOccurrences(
+          {
+            startDate: schedule.startDate,
+            frequency: schedule.frequency,
+            totalOccurrences: schedule.totalOccurrences,
+          },
+          horizon,
+        );
+        for (const occ of occurrences) {
+          const status = calculateOccurrenceStatus({
+            dueDate: occ.dueDate,
+            isPaid: false, // Phase 7.6 will check real payment records
+            isSkipped: false,
+            today,
+          });
+          const row: OccurrenceRow = { schedule, occurrence: occ, status };
+          if (status === "paid" || status === "skipped") {
+            past.push(row);
+          } else {
+            active.push(row);
+          }
+        }
+      }
+
+      // Sort active: overdue first, then due-today, then upcoming by date
+      const statusOrder: Record<OccurrenceStatus, number> = {
+        overdue: 0,
+        "due-today": 1,
+        upcoming: 2,
+        paid: 3,
+        skipped: 4,
+      };
+      active.sort((a, b) => {
+        const orderDiff = statusOrder[a.status] - statusOrder[b.status];
+        if (orderDiff !== 0) return orderDiff;
+        return a.occurrence.dueDate.localeCompare(b.occurrence.dueDate);
+      });
+
+      // Sum unpaid (overdue + due-today + upcoming) amounts — same currency assumed
+      // for the summary card; multi-currency is shown as individual amounts only
+      const unpaid = active.filter(
+        (r) => r.status !== "paid" && r.status !== "skipped",
+      );
+      const currency =
+        unpaid[0]?.schedule.currencyCode ?? sources[0]?.currencyCode ?? "INR";
+      const sameCurrency = unpaid.every(
+        (r) => r.schedule.currencyCode === currency,
+      );
+      const total = sameCurrency
+        ? unpaid.reduce((sum, r) => sum + r.schedule.amountMinor, 0)
+        : 0;
+
+      return {
+        activeRows: active,
+        pastRows: past,
+        totalUpcomingMinor: total,
+        upcomingCurrency: currency,
+      };
+    }, [schedules, sources]);
+
+  async function handleCreate(input: CreateEmiSchedule) {
+    await emiRepository.create(input);
+    refresh();
   }
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
-        <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.header}>
             <ThemedText type="title">EMIs</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
@@ -82,10 +225,16 @@ export default function EmisScreen() {
             </ThemedText>
           </View>
 
+          {/* ── Summary card ── */}
           <Card style={styles.summaryCard}>
-            <AmountDisplay label="Upcoming commitments" amount="₹40,700" size="compact" />
+            <AmountDisplay
+              label="Upcoming commitments"
+              amount={formatMinor(totalUpcomingMinor, upcomingCurrency)}
+              size="compact"
+            />
             <ThemedText type="small" themeColor="textSecondary">
-              Next 30 days · {upcoming.length} unpaid
+              Next 90 days · {activeRows.length} occurrence
+              {activeRows.length === 1 ? "" : "s"}
             </ThemedText>
           </Card>
 
@@ -93,88 +242,81 @@ export default function EmisScreen() {
             <Button label="Add EMI" onPress={() => setAddVisible(true)} />
           </View>
 
-          <View style={styles.section}>
-            <SectionHeader
-              title="Active"
-              subtitle="Unpaid occurrences"
-              accessory={
+          {/* ── Load states ── */}
+          {isLoading && schedules.length === 0 ? (
+            <Card style={styles.messageCard}>
+              <View style={styles.loadingRow}>
+                <ActivityIndicator color={theme.primary} />
                 <ThemedText type="small" themeColor="textSecondary">
-                  {upcoming.length}
+                  Loading EMIs…
                 </ThemedText>
-              }
-            />
+              </View>
+            </Card>
+          ) : loadError ? (
+            <Card style={styles.messageCard}>
+              <ThemedText themeColor="destructive" accessibilityRole="alert">
+                {loadError}
+              </ThemedText>
+              <Pressable onPress={refresh} accessibilityRole="button">
+                <ThemedText type="smallBold" themeColor="primary">
+                  Try again
+                </ThemedText>
+              </Pressable>
+            </Card>
+          ) : (
+            <>
+              {/* ── Active occurrences ── */}
+              <View style={styles.section}>
+                <SectionHeader
+                  title="Active"
+                  subtitle="Due within 90 days"
+                  accessory={
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {isLoading ? "…" : activeRows.length}
+                    </ThemedText>
+                  }
+                />
 
-            {upcoming.length === 0 ? (
-              <EmptyState
-                title="No upcoming EMIs"
-                description="Add a commitment to track upcoming payments."
-              />
-            ) : (
-              <View style={styles.list}>
-                {upcoming.map((emi) => (
-                  <Card key={emi.id} style={styles.emiCard}>
-                    <View style={styles.emiHeader}>
-                      <View style={styles.emiDetails}>
-                        <ThemedText type="smallBold">{emi.name}</ThemedText>
-                        <ThemedText type="small" themeColor="textSecondary">
-                          {emi.source} · Due {emi.dueDate}
-                        </ThemedText>
-                      </View>
-                      <View
-                        style={[
-                          styles.statusBadge,
-                          { backgroundColor: theme.backgroundElement },
-                        ]}>
-                        <ThemedText type="small" themeColor={statusColor[emi.status]}>
-                          {statusLabel[emi.status]}
-                        </ThemedText>
-                      </View>
-                    </View>
-
-                    <View style={styles.emiFooter}>
-                      <ThemedText type="heading">{emi.amount}</ThemedText>
-                      <Button
-                        label="Mark paid"
-                        variant="secondary"
-                        onPress={() => handleMarkPaid(emi.id)}
+                {activeRows.length === 0 ? (
+                  <EmptyState
+                    title="No upcoming EMIs"
+                    description="Add a commitment to track upcoming payments."
+                  />
+                ) : (
+                  <View style={styles.list}>
+                    {activeRows.map((row) => (
+                      <OccurrenceCard
+                        key={`${row.schedule.id}-${row.occurrence.occurrenceNumber}`}
+                        row={row}
+                        sourceName={
+                          sourceNameById.get(row.schedule.sourceId) ??
+                          row.schedule.sourceId
+                        }
                       />
-                    </View>
-                  </Card>
-                ))}
+                    ))}
+                  </View>
+                )}
               </View>
-            )}
-          </View>
 
-          {emis.some((e) => e.status === 'paid') && (
-            <View style={styles.section}>
-              <SectionHeader title="Paid" subtitle="Confirmed payments" />
-              <View style={styles.list}>
-                {emis
-                  .filter((e) => e.status === 'paid')
-                  .map((emi) => (
-                    <Card key={emi.id} style={styles.emiCard}>
-                      <View style={styles.emiHeader}>
-                        <View style={styles.emiDetails}>
-                          <ThemedText type="smallBold">{emi.name}</ThemedText>
-                          <ThemedText type="small" themeColor="textSecondary">
-                            {emi.source} · Paid
-                          </ThemedText>
-                        </View>
-                        <View
-                          style={[
-                            styles.statusBadge,
-                            { backgroundColor: theme.backgroundElement },
-                          ]}>
-                          <ThemedText type="small" themeColor="positive">
-                            Paid
-                          </ThemedText>
-                        </View>
-                      </View>
-                      <ThemedText type="heading">{emi.amount}</ThemedText>
-                    </Card>
-                  ))}
-              </View>
-            </View>
+              {/* ── Past occurrences (paid / skipped) ── */}
+              {pastRows.length > 0 && (
+                <View style={styles.section}>
+                  <SectionHeader title="Past" subtitle="Paid and skipped" />
+                  <View style={styles.list}>
+                    {pastRows.map((row) => (
+                      <OccurrenceCard
+                        key={`${row.schedule.id}-${row.occurrence.occurrenceNumber}`}
+                        row={row}
+                        sourceName={
+                          sourceNameById.get(row.schedule.sourceId) ??
+                          row.schedule.sourceId
+                        }
+                      />
+                    ))}
+                  </View>
+                </View>
+              )}
+            </>
           )}
         </ScrollView>
       </SafeAreaView>
@@ -183,170 +325,462 @@ export default function EmisScreen() {
         visible={isAddVisible}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setAddVisible(false)}>
-        <AddEmiForm onClose={() => setAddVisible(false)} onAdd={handleAdd} />
+        onRequestClose={() => setAddVisible(false)}
+      >
+        {isAddVisible && (
+          <AddEmiForm
+            sources={sources}
+            onClose={() => setAddVisible(false)}
+            onSave={handleCreate}
+          />
+        )}
       </Modal>
     </ThemedView>
   );
 }
 
+// ── Occurrence card ───────────────────────────────────────────────────────────
+
+function OccurrenceCard({
+  row,
+  sourceName,
+}: {
+  row: OccurrenceRow;
+  sourceName: string;
+}) {
+  const theme = useTheme();
+  const { schedule, occurrence, status } = row;
+
+  return (
+    <Card style={styles.emiCard}>
+      <View style={styles.emiHeader}>
+        <View style={styles.emiDetails}>
+          <ThemedText type="smallBold">{schedule.name}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            {sourceName} · #{occurrence.occurrenceNumber} · Due{" "}
+            {formatDueDate(occurrence.dueDate)}
+          </ThemedText>
+        </View>
+        <View
+          style={[
+            styles.statusBadge,
+            { backgroundColor: theme.backgroundElement },
+          ]}
+        >
+          <ThemedText type="small" themeColor={occurrenceStatusColor[status]}>
+            {occurrenceStatusLabel[status]}
+          </ThemedText>
+        </View>
+      </View>
+
+      <View style={styles.emiFooter}>
+        <ThemedText type="heading">
+          {formatMinor(schedule.amountMinor, schedule.currencyCode)}
+        </ThemedText>
+        {(status === "upcoming" ||
+          status === "due-today" ||
+          status === "overdue") && (
+          <Button
+            label="Mark paid"
+            variant="secondary"
+            onPress={() => {
+              /* Phase 7.6: atomic payment-to-expense linking */
+            }}
+          />
+        )}
+      </View>
+    </Card>
+  );
+}
+
+// ── Add EMI form ──────────────────────────────────────────────────────────────
+
 type AddEmiFormProps = {
+  sources: MoneySource[];
   onClose: () => void;
-  onAdd: (emi: Emi) => void;
+  onSave: (input: CreateEmiSchedule) => Promise<void>;
 };
 
-function AddEmiForm({ onClose, onAdd }: AddEmiFormProps) {
+function AddEmiForm({ sources, onClose, onSave }: AddEmiFormProps) {
   const theme = useTheme();
-  const [name, setName] = useState('');
-  const [amount, setAmount] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [source, setSource] = useState('Main bank account');
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [frequency, setFrequency] = useState<EmiFrequency>("monthly");
+  const [totalOccurrences, setTotalOccurrences] = useState("");
+  const [selectedSourceId, setSelectedSourceId] = useState<string>(
+    sources[0]?.id ?? "",
+  );
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const sources = ['Main bank account', 'Everyday cash', 'Travel wallet'];
+  const frequencies: EmiFrequency[] = ["monthly", "weekly", "quarterly"];
+  const freqLabel: Record<EmiFrequency, string> = {
+    monthly: "Monthly",
+    weekly: "Weekly",
+    quarterly: "Quarterly",
+  };
 
-  function handleSave() {
-    if (!name.trim()) {
-      setError('EMI name is required.');
+  async function handleSave() {
+    if (isSaving) return;
+
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError("EMI name is required.");
       return;
     }
-    const parsed = Number(amount);
-    if (!amount.trim() || !Number.isFinite(parsed) || parsed <= 0) {
-      setError('Enter a valid amount.');
+
+    let amountMinor: number;
+    try {
+      amountMinor = parseMajorToMinor(amount);
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Enter a valid amount.",
+      );
       return;
     }
-    if (!dueDate.trim()) {
-      setError('Due date is required.');
+    if (amountMinor <= 0) {
+      setError("Amount must be greater than zero.");
       return;
     }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate.trim())) {
+      setError("Start date must be in YYYY-MM-DD format, e.g. 2026-01-01.");
+      return;
+    }
+
+    if (!selectedSourceId) {
+      setError("Select a money source.");
+      return;
+    }
+
+    let occurrences: number | null = null;
+    if (totalOccurrences.trim()) {
+      const parsed = parseInt(totalOccurrences.trim(), 10);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        setError(
+          "Total instalments must be a positive whole number, or leave blank for indefinite.",
+        );
+        return;
+      }
+      occurrences = parsed;
+    }
+
+    // Currency from the selected source
+    const source = sources.find((s) => s.id === selectedSourceId);
+    if (!source) {
+      setError("Selected source not found.");
+      return;
+    }
+
+    setIsSaving(true);
     setError(null);
-    onAdd({
-      id: String(Date.now()),
-      name: name.trim(),
-      amount: `₹${parsed.toLocaleString('en-IN')}`,
-      dueDate: dueDate.trim(),
-      status: 'upcoming',
-      source,
-    });
+    try {
+      await onSave({
+        name: trimmedName,
+        amountMinor,
+        currencyCode: source.currencyCode,
+        sourceId: selectedSourceId,
+        frequency,
+        startDate: startDate.trim(),
+        totalOccurrences: occurrences,
+      });
+      onClose();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Unable to save this EMI.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
     <SafeAreaView style={styles.modalScreen}>
-      <ScrollView contentContainerStyle={styles.modalContent} keyboardShouldPersistTaps="handled">
-        <View style={styles.modalHeader}>
-          <View style={styles.modalHeaderText}>
-            <ThemedText type="heading">Add EMI</ThemedText>
+      <KeyboardAvoidingView
+        behavior={
+          Platform.OS === "ios"
+            ? "padding"
+            : Platform.OS === "android"
+              ? "height"
+              : undefined
+        }
+        style={styles.modalScreen}
+      >
+        <ScrollView
+          contentContainerStyle={styles.modalContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.modalHeader}>
+            <View style={styles.modalHeaderText}>
+              <ThemedText type="heading">Add EMI</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Track a recurring payment commitment.
+              </ThemedText>
+            </View>
+            <Pressable
+              onPress={onClose}
+              disabled={isSaving}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={({ pressed }) => [
+                styles.closeButton,
+                { backgroundColor: theme.backgroundElement },
+                pressed && styles.pressed,
+                isSaving && styles.disabled,
+              ]}
+            >
+              <ThemedText type="heading" themeColor="textSecondary">
+                ×
+              </ThemedText>
+            </Pressable>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label">Name</ThemedText>
+            <Input
+              value={name}
+              onChangeText={(v) => {
+                setName(v);
+                setError(null);
+              }}
+              editable={!isSaving}
+              placeholder="e.g. Home loan EMI"
+              accessibilityLabel="EMI name"
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label">Instalment amount</ThemedText>
+            <Input
+              value={amount}
+              onChangeText={(v) => {
+                setAmount(v);
+                setError(null);
+              }}
+              editable={!isSaving}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              accessibilityLabel="Instalment amount"
+            />
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label">Start date</ThemedText>
+            <Input
+              value={startDate}
+              onChangeText={(v) => {
+                setStartDate(v);
+                setError(null);
+              }}
+              editable={!isSaving}
+              placeholder="YYYY-MM-DD"
+              accessibilityLabel="Start date"
+            />
             <ThemedText type="small" themeColor="textSecondary">
-              Track an upcoming commitment.
+              The due date of the first instalment.
             </ThemedText>
           </View>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            style={({ pressed }) => [styles.closeButton, { backgroundColor: theme.backgroundElement }, pressed && styles.pressed]}>
-            <ThemedText type="heading" themeColor="textSecondary">
-              ×
-            </ThemedText>
-          </Pressable>
-        </View>
 
-        <View style={styles.fieldGroup}>
-          <ThemedText type="label">Name</ThemedText>
-          <Input
-            value={name}
-            onChangeText={(v) => {
-              setName(v);
-              setError(null);
-            }}
-            placeholder="e.g. Home loan EMI"
-            accessibilityLabel="EMI name"
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <ThemedText type="label">Amount</ThemedText>
-          <Input
-            value={amount}
-            onChangeText={(v) => {
-              setAmount(v);
-              setError(null);
-            }}
-            keyboardType="decimal-pad"
-            placeholder="0.00"
-            accessibilityLabel="EMI amount"
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <ThemedText type="label">Due date</ThemedText>
-          <Input
-            value={dueDate}
-            onChangeText={(v) => {
-              setDueDate(v);
-              setError(null);
-            }}
-            placeholder="DD MMM YYYY"
-            accessibilityLabel="Due date"
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <ThemedText type="label">Money source</ThemedText>
-          <View style={styles.optionGroup}>
-            {sources.map((item) => {
-              const selected = source === item;
-              return (
-                <Pressable
-                  key={item}
-                  onPress={() => setSource(item)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  style={({ pressed }) => [
-                    styles.option,
-                    { borderColor: theme.border },
-                    selected && { borderColor: theme.primary, backgroundColor: theme.backgroundElement },
-                    pressed && styles.pressed,
-                  ]}>
-                  <ThemedText type="smallBold">{item}</ThemedText>
-                </Pressable>
-              );
-            })}
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label">Frequency</ThemedText>
+            <View style={styles.chipRow}>
+              {frequencies.map((f) => {
+                const selected = frequency === f;
+                return (
+                  <Pressable
+                    key={f}
+                    onPress={() => {
+                      setFrequency(f);
+                      setError(null);
+                    }}
+                    disabled={isSaving}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected, disabled: isSaving }}
+                    style={({ pressed }) => [
+                      styles.chip,
+                      { borderColor: theme.border },
+                      selected && {
+                        backgroundColor: theme.primary,
+                        borderColor: theme.primary,
+                      },
+                      pressed && styles.pressed,
+                      isSaving && styles.disabled,
+                    ]}
+                  >
+                    <ThemedText
+                      type="small"
+                      themeColor={selected ? "primaryForeground" : "text"}
+                    >
+                      {freqLabel[f]}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        </View>
 
-        {error && (
-          <ThemedText themeColor="destructive" accessibilityRole="alert">
-            {error}
-          </ThemedText>
-        )}
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label">Total instalments (optional)</ThemedText>
+            <Input
+              value={totalOccurrences}
+              onChangeText={(v) => {
+                setTotalOccurrences(v);
+                setError(null);
+              }}
+              editable={!isSaving}
+              keyboardType="number-pad"
+              placeholder="Leave blank for indefinite"
+              accessibilityLabel="Total instalments"
+            />
+            <ThemedText type="small" themeColor="textSecondary">
+              Leave blank if the commitment has no fixed end.
+            </ThemedText>
+          </View>
 
-        <Button label="Save EMI" onPress={handleSave} />
-      </ScrollView>
+          {sources.length > 0 && (
+            <View style={styles.fieldGroup}>
+              <ThemedText type="label">Money source</ThemedText>
+              <View style={styles.optionGroup}>
+                {sources.map((s) => {
+                  const selected = selectedSourceId === s.id;
+                  return (
+                    <Pressable
+                      key={s.id}
+                      onPress={() => {
+                        setSelectedSourceId(s.id);
+                        setError(null);
+                      }}
+                      disabled={isSaving}
+                      accessibilityRole="radio"
+                      accessibilityState={{
+                        checked: selected,
+                        disabled: isSaving,
+                      }}
+                      style={({ pressed }) => [
+                        styles.option,
+                        { borderColor: theme.border },
+                        selected && {
+                          borderColor: theme.primary,
+                          backgroundColor: theme.backgroundElement,
+                        },
+                        pressed && styles.pressed,
+                        isSaving && styles.disabled,
+                      ]}
+                    >
+                      <ThemedText type="smallBold">{s.name}</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        {s.currencyCode}
+                      </ThemedText>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {sources.length === 0 && (
+            <ThemedText type="small" themeColor="textSecondary">
+              Add a money source first before creating an EMI schedule.
+            </ThemedText>
+          )}
+
+          {error && (
+            <ThemedText themeColor="destructive" accessibilityRole="alert">
+              {error}
+            </ThemedText>
+          )}
+
+          <Button
+            label={isSaving ? "Saving…" : "Save EMI"}
+            onPress={handleSave}
+            disabled={isSaving || sources.length === 0}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
+// ── Styles ────────────────────────────────────────────────────────────────────
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
+  content: {
+    width: "100%",
+    maxWidth: 600,
+    alignSelf: "center",
+    gap: Spacing.four,
+    padding: Spacing.four,
+    paddingBottom: Spacing.six,
+  },
   header: { gap: Spacing.one },
   summaryCard: { gap: Spacing.two },
-  actions: { flexDirection: 'row', gap: Spacing.two },
+  messageCard: { gap: Spacing.three, alignItems: "flex-start" },
+  loadingRow: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
+  actions: { flexDirection: "row", gap: Spacing.two },
   pressed: { opacity: 0.72 },
+  disabled: { opacity: 0.45 },
   section: { gap: Spacing.two },
   list: { gap: Spacing.three },
   emiCard: { gap: Spacing.three },
-  emiHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.two },
+  emiHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
   emiDetails: { flex: 1, gap: Spacing.half },
-  statusBadge: { paddingHorizontal: Spacing.two, paddingVertical: Spacing.one, borderRadius: Radii.small },
-  emiFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two, flexWrap: 'wrap' },
+  statusBadge: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+    borderRadius: Radii.small,
+  },
+  emiFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+    flexWrap: "wrap",
+  },
   modalScreen: { flex: 1 },
-  modalContent: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
-  modalHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.two },
+  modalContent: {
+    width: "100%",
+    maxWidth: 600,
+    alignSelf: "center",
+    gap: Spacing.four,
+    padding: Spacing.four,
+    paddingBottom: Spacing.six,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+  },
   modalHeaderText: { flex: 1 },
-  closeButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radii.medium },
+  closeButton: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Radii.medium,
+  },
   fieldGroup: { gap: Spacing.two },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.two },
+  chip: {
+    minHeight: 48,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderRadius: Radii.medium,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
   optionGroup: { gap: Spacing.two },
-  option: { borderWidth: 1, borderRadius: Radii.medium, padding: Spacing.three, gap: Spacing.one },
+  option: {
+    borderWidth: 1,
+    borderRadius: Radii.medium,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
 });
