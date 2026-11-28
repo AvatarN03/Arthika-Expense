@@ -1,6 +1,26 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 7.7 upcoming commitment calculations
+## Latest checkpoint: Phase 7.8 Home commitment horizon and availability
+
+- User approved the default Home commitment horizon as **next 30 days**
+  (`DEFAULT_COMMITMENT_HORIZON_DAYS = 30`), recorded in `docs/FEATURES.md`,
+  `docs/DOMAIN-MODEL.md`, and `src/domain/emi-commitments.ts`.
+- Extended `src/domain/emi-commitments.ts` with `addDaysToYyyyMmDd` and
+  `calculateAvailableAfterCommitments` (`tracked - committed` per currency,
+  never mixing currencies).
+- Added `listAllEmiPayments()` to `src/database/repositories/transactions.ts` so
+  screens can load recorded EMI payments in a single query.
+- Wired Home (`src/app/index.tsx`) to load active EMI schedules and recorded
+  payments on focus (`useFocusEffect`), displaying **Available after
+  commitments** and **Upcoming commitments** per currency with the 30-day
+  horizon explicitly explained alongside **Total tracked balance**.
+- Refactored `src/app/emis.tsx` to use `listAllEmiPayments()`,
+  `addDaysToYyyyMmDd`, and `calculateEmiCommitments` for its 90-day summary.
+- Thirty-eight database tests and ninety-five domain/helper tests (133 total)
+  pass; TypeScript and lint pass.
+- Next proposed subtask: Phase 7.9 shortfall warnings, after review.
+
+## Previous checkpoint: Phase 7.7 upcoming commitment calculations (historical)
 
 - Added a pure EMI commitment module in `src/domain/emi-commitments.ts` exposing
   `calculateEmiCommitments` and `emiOccurrenceKey`. It computes unpaid EMI
@@ -488,7 +508,7 @@ transfer domain rules, atomic transfer persistence, a transfer form, transfer
 activity/source-effect display, transfer verification, the pure reconciliation
 calculation, atomic reconciliation/adjustment persistence, the source balance
 update flow, the cash reconciliation flow (6.4), EMI schedule persistence and
-management (7.1–7.5), and atomic EMI payment-to-expense linking (7.6), and pure upcoming commitment
-calculations (7.7) are implemented. Confirming the commitment horizon for Home
-(7.8) and shortfall warnings (7.9) remain. Android runtime checks remain
-pending. Do not start Phase 7.8 automatically.
+management (7.1–7.5), and atomic EMI payment-to-expense linking (7.6), pure upcoming commitment
+calculations (7.7), and the Home 30-day commitment horizon & availability
+metrics (7.8) are implemented. Per-source shortfall warnings (7.9) remain.
+Android runtime checks remain pending. Do not start Phase 7.9 automatically.

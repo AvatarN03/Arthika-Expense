@@ -68,6 +68,7 @@ test("EMI payment atomically links an instalment to an expense and reduces the b
       occurredAt: "2026-12-22T10:00:00Z",
     });
     assert.equal((await transactions.listEmiPayments(schedule.id)).length, 2);
+    assert.equal((await transactions.listAllEmiPayments()).length, 2);
     assert.equal((await transactions.list({ type: "expense" })).length, 2);
   } finally {
     await client.close();

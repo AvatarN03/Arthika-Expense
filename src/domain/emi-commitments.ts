@@ -16,7 +16,14 @@
  */
 
 import type { EmiFrequency, EmiStatus } from '../database/repositories/emi-schedules';
+import type { CurrencyTotal } from './balance';
 import { generateOccurrences } from './emi-occurrences';
+
+/**
+ * Approved default horizon (days from today) for Home's "Upcoming
+ * commitments" and "Available after commitments" summary metrics.
+ */
+export const DEFAULT_COMMITMENT_HORIZON_DAYS = 30;
 
 export type CommitmentSchedule = {
   id: string;
@@ -64,6 +71,14 @@ export type CurrencyCommitmentTotal = {
 export type EmiCommitmentsResult = {
   bySource: SourceCommitment[];
   totals: CurrencyCommitmentTotal[];
+};
+
+export type CurrencyAvailability = {
+  currencyCode: string;
+  trackedMinor: number;
+  committedMinor: number;
+  availableMinor: number;
+  unpaidOccurrenceCount: number;
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -271,4 +286,79 @@ export function calculateEmiCommitments(
   );
 
   return { bySource, totals };
+}
+
+/**
+ * Adds a non-negative whole number of calendar days to a YYYY-MM-DD date
+ * using UTC date arithmetic so timezone offsets never shift the day.
+ */
+export function addDaysToYyyyMmDd(yyyyMmDd: string, days: number): string {
+  assertValidYyyyMmDd(yyyyMmDd, 'date');
+  if (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 0) {
+    throw new Error('Horizon days must be a non-negative safe integer.');
+  }
+  const year = parseInt(yyyyMmDd.slice(0, 4), 10);
+  const month = parseInt(yyyyMmDd.slice(5, 7), 10);
+  const day = parseInt(yyyyMmDd.slice(8, 10), 10);
+  const d = new Date(Date.UTC(year, month - 1, day) + days * 24 * 60 * 60 * 1000);
+  return [
+    String(d.getUTCFullYear()).padStart(4, '0'),
+    String(d.getUTCMonth() + 1).padStart(2, '0'),
+    String(d.getUTCDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+/**
+ * Computes per-currency "available after commitments" = tracked balance minus
+ * unpaid commitments within the horizon. Currencies are never mixed or
+ * converted. A negative `availableMinor` indicates a potential shortfall.
+ */
+export function calculateAvailableAfterCommitments(
+  balanceTotals: readonly CurrencyTotal[],
+  commitments: EmiCommitmentsResult,
+): CurrencyAvailability[] {
+  const byCurrency = new Map<
+    string,
+    { trackedMinor: number; committedMinor: number; unpaidOccurrenceCount: number }
+  >();
+
+  for (const total of balanceTotals) {
+    assertCurrencyCode(total.currencyCode);
+    assertSafeInteger(total.totalMinor, 'Tracked currency total');
+    byCurrency.set(total.currencyCode, {
+      trackedMinor: total.totalMinor,
+      committedMinor: 0,
+      unpaidOccurrenceCount: 0,
+    });
+  }
+
+  for (const commitment of commitments.totals) {
+    assertCurrencyCode(commitment.currencyCode);
+    assertSafeInteger(commitment.committedMinor, 'Committed currency total');
+    const existing = byCurrency.get(commitment.currencyCode);
+    if (existing) {
+      existing.committedMinor = commitment.committedMinor;
+      existing.unpaidOccurrenceCount = commitment.unpaidOccurrenceCount;
+    } else {
+      byCurrency.set(commitment.currencyCode, {
+        trackedMinor: 0,
+        committedMinor: commitment.committedMinor,
+        unpaidOccurrenceCount: commitment.unpaidOccurrenceCount,
+      });
+    }
+  }
+
+  return [...byCurrency.entries()]
+    .sort(([left], [right]) => compareStrings(left, right))
+    .map(([currencyCode, entry]) => {
+      const availableMinor = entry.trackedMinor - entry.committedMinor;
+      assertSafeInteger(availableMinor, 'Available after commitments');
+      return {
+        currencyCode,
+        trackedMinor: entry.trackedMinor,
+        committedMinor: entry.committedMinor,
+        availableMinor,
+        unpaidOccurrenceCount: entry.unpaidOccurrenceCount,
+      };
+    });
 }

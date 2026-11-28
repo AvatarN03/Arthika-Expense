@@ -58,6 +58,7 @@ The app foundation and database infrastructure are implemented.
 - EMI schedule management: edit name/amount/instalments/notes (EditEmi sheet), pause/resume/complete actions, completed hidden by default with toggle
 - Atomic EMI payment-to-expense linking (schema migration): marking an instalment paid creates the linked expense and a one-per-occurrence payment record in a single transaction
 - Pure EMI commitment calculation (`calculateEmiCommitments`): sums unpaid occurrences of active schedules up to a horizon date, grouped per source and per currency
+- Home upcoming commitments & available-after-commitments metrics (approved 30-day rolling horizon)
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
@@ -66,7 +67,8 @@ The app foundation and database infrastructure are implemented.
 
 ### In progress or not yet implemented
 
-- Home commitment horizon wiring and shortfall warnings
+- Commitment and shortfall calculations
+- Per-source EMI shortfall warnings
 - Privacy masking
 - PIN/biometric app lock
 - Notifications

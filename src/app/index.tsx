@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
+import { useFocusEffect } from 'expo-router';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -14,13 +15,22 @@ import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Spacing } from '@/constants/theme';
 import { useDatabase } from '@/database/database-provider';
+import { createEmiScheduleRepository, type EmiSchedule } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
 import {
   createTransactionRepository,
+  type EmiPayment,
   type Transaction,
   type TransactionLedgerEntry,
 } from '@/database/repositories/transactions';
 import { calculateTrackedBalances } from '@/domain/balance';
+import {
+  DEFAULT_COMMITMENT_HORIZON_DAYS,
+  addDaysToYyyyMmDd,
+  calculateAvailableAfterCommitments,
+  calculateEmiCommitments,
+  emiOccurrenceKey,
+} from '@/domain/emi-commitments';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { formatMinor } from '@/lib/money';
 
@@ -30,17 +40,25 @@ function formatActivityDate(occurredAt: string): string {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+function formatHorizonDate(yyyyMmDd: string): string {
+  const [year, month, day] = yyyyMmDd.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
 export default function HomeScreen() {
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
+  const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [recent, setRecent] = useState<Transaction[]>([]);
+  const [activeSchedules, setActiveSchedules] = useState<EmiSchedule[]>([]);
+  const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [isAddExpenseVisible, setAddExpenseVisible] = useState(false);
   const [isTransferVisible, setTransferVisible] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -48,31 +66,41 @@ export default function HomeScreen() {
   const { width, fontScale } = useWindowDimensions();
   const stackSummaries = width < 360 || fontScale > 1.2;
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
+  const loadHomeData = useCallback((isCancelled?: () => boolean) => {
+    return Promise.all([
       sourceRepository.list(),
       transactionRepository.listLedgerEntries(),
       transactionRepository.list({ limit: 5 }),
-    ]).then(([sourceList, entries, activity]) => {
-      if (!active) return;
+      emiRepository.list({ status: 'active' }),
+      transactionRepository.listAllEmiPayments(),
+    ]).then(([sourceList, entries, activity, schedules, payments]) => {
+      if (isCancelled?.()) return;
       setSources(sourceList);
       setLedgerEntries(entries);
       setRecent(activity);
+      setActiveSchedules(schedules);
+      setEmiPayments(payments);
       setLoadError(null);
     }).catch((cause: unknown) => {
-      if (!active) return;
+      if (isCancelled?.()) return;
       setLoadError(cause instanceof Error ? cause.message : 'Unable to load your money.');
     }).finally(() => {
-      if (active) setIsLoading(false);
+      if (!isCancelled?.()) setIsLoading(false);
     });
-    return () => { active = false; };
-  }, [sourceRepository, transactionRepository, refreshKey]);
+  }, [sourceRepository, transactionRepository, emiRepository]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadHomeData(() => !active);
+      return () => { active = false; };
+    }, [loadHomeData]),
+  );
 
   function refresh() {
     setIsLoading(true);
     setLoadError(null);
-    setRefreshKey((value) => value + 1);
+    void loadHomeData();
   }
 
   const activeBalances = useMemo(
@@ -83,6 +111,31 @@ export default function HomeScreen() {
     () => new Map(activeBalances.sources.map((balance) => [balance.sourceId, balance])),
     [activeBalances],
   );
+
+  const today = new Date().toLocaleDateString('en-CA');
+  const horizonEndDate = addDaysToYyyyMmDd(today, DEFAULT_COMMITMENT_HORIZON_DAYS);
+  const paidKeys = useMemo(
+    () => new Set(emiPayments.map((payment) => emiOccurrenceKey(payment.scheduleId, payment.occurrenceNumber))),
+    [emiPayments],
+  );
+  const commitments = useMemo(
+    () =>
+      calculateEmiCommitments({
+        schedules: activeSchedules,
+        paidOccurrences: paidKeys,
+        endDate: horizonEndDate,
+      }),
+    [activeSchedules, paidKeys, horizonEndDate],
+  );
+  const availability = useMemo(
+    () => calculateAvailableAfterCommitments(activeBalances.totals, commitments),
+    [activeBalances.totals, commitments],
+  );
+  const totalUnpaidCount = useMemo(
+    () => commitments.totals.reduce((sum, item) => sum + item.unpaidOccurrenceCount, 0),
+    [commitments],
+  );
+  const defaultCurrency = sources[0]?.currencyCode ?? 'INR';
 
   function handleSheetClose() {
     setAddExpenseVisible(false);
@@ -146,15 +199,45 @@ export default function HomeScreen() {
 
               <View style={[styles.summaryRow, stackSummaries && styles.stacked]}>
                 <Card style={styles.summaryCard}>
-                  <AmountDisplay label="Money sources" amount={`${sources.length}`} size="compact" />
+                  {availability.length === 0 ? (
+                    <AmountDisplay label="Available after commitments" amount="—" size="compact" />
+                  ) : (
+                    availability.map((entry) => (
+                      <AmountDisplay
+                        key={entry.currencyCode}
+                        label={availability.length > 1
+                          ? `Available after commitments · ${entry.currencyCode}`
+                          : 'Available after commitments'}
+                        amount={formatMinor(entry.availableMinor, entry.currencyCode)}
+                        size="compact"
+                      />
+                    ))
+                  )}
                   <ThemedText type="small" themeColor="textSecondary">
-                    Active
+                    {`Tracked minus next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days (through ${formatHorizonDate(horizonEndDate)})`}
                   </ThemedText>
                 </Card>
                 <Card style={styles.summaryCard}>
-                  <AmountDisplay label="Recent activity" amount={`${recent.length}`} size="compact" />
+                  {commitments.totals.length === 0 ? (
+                    <AmountDisplay
+                      label="Upcoming commitments"
+                      amount={formatMinor(0, defaultCurrency)}
+                      size="compact"
+                    />
+                  ) : (
+                    commitments.totals.map((total) => (
+                      <AmountDisplay
+                        key={total.currencyCode}
+                        label={commitments.totals.length > 1
+                          ? `Upcoming commitments · ${total.currencyCode}`
+                          : 'Upcoming commitments'}
+                        amount={formatMinor(total.committedMinor, total.currencyCode)}
+                        size="compact"
+                      />
+                    ))
+                  )}
                   <ThemedText type="small" themeColor="textSecondary">
-                    Latest ledger entries
+                    {`Next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days · ${totalUnpaidCount} unpaid EMI${totalUnpaidCount === 1 ? '' : 's'}`}
                   </ThemedText>
                 </Card>
               </View>

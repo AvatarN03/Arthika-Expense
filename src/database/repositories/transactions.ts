@@ -416,6 +416,19 @@ export function createTransactionRepository(client: DatabaseClient) {
     },
 
     /**
+     * Lists all recorded EMI payments across schedules, newest first.
+     */
+    async listAllEmiPayments(): Promise<EmiPayment[]> {
+      return client.withSession(async (session) => {
+        const rows = await session.getAllAsync<EmiPaymentRow>(
+          `SELECT ${emiPaymentColumns} FROM emi_payments
+           ORDER BY created_at DESC, id DESC`,
+        );
+        return rows.map(fromEmiPayment);
+      });
+    },
+
+    /**
      * Voids a transaction and creates an equal-and-opposite reversing entry in
      * the same queued transaction. The original is marked voided (and excluded
      * from balance calculation) but retained for the audit trail.

@@ -76,4 +76,7 @@ a pure function that sums unpaid EMI obligations up to a caller-supplied
 to expand `active` schedules (excluding `paused` and `completed` schedules),
 excludes paid and explicitly skipped occurrences, and returns totals grouped per
 `(sourceId, currencyCode)` and per `currencyCode` without converting or mixing
-currencies. All amounts and sums are validated as safe integers in minor units.
+currencies. It also defines the approved 30-day default horizon constant
+(`DEFAULT_COMMITMENT_HORIZON_DAYS`), `addDaysToYyyyMmDd`, and
+`calculateAvailableAfterCommitments` (`tracked - committed` per currency). All
+amounts and sums are validated as safe integers in minor units.

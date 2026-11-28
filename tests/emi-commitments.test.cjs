@@ -2,6 +2,9 @@ require('./register-typescript.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const {
+  DEFAULT_COMMITMENT_HORIZON_DAYS,
+  addDaysToYyyyMmDd,
+  calculateAvailableAfterCommitments,
   calculateEmiCommitments,
   emiOccurrenceKey,
 } = require('../src/domain/emi-commitments.ts');
@@ -282,4 +285,62 @@ test('rejects invalid schedule fields and overflow', () => {
       }),
     /safe integer/,
   );
+});
+
+// ── Horizon date & availability helpers ───────────────────────────────────────
+
+test('default commitment horizon is 30 days', () => {
+  assert.equal(DEFAULT_COMMITMENT_HORIZON_DAYS, 30);
+});
+
+test('addDaysToYyyyMmDd handles month, year, and leap-year boundaries', () => {
+  assert.equal(addDaysToYyyyMmDd('2026-11-28', 30), '2026-12-28');
+  assert.equal(addDaysToYyyyMmDd('2026-12-15', 30), '2027-01-14');
+  assert.equal(addDaysToYyyyMmDd('2024-02-28', 1), '2024-02-29');
+  assert.equal(addDaysToYyyyMmDd('2026-11-28', 0), '2026-11-28');
+});
+
+test('addDaysToYyyyMmDd rejects invalid dates and negative or non-integer days', () => {
+  assert.throws(() => addDaysToYyyyMmDd('2026-02-30', 30), /not a valid calendar date/);
+  assert.throws(() => addDaysToYyyyMmDd('2026-11-28', -1), /non-negative safe integer/);
+  assert.throws(() => addDaysToYyyyMmDd('2026-11-28', 1.5), /non-negative safe integer/);
+});
+
+test('calculateAvailableAfterCommitments subtracts commitments per currency without mixing', () => {
+  const commitments = calculateEmiCommitments({
+    schedules: [
+      makeSchedule({ id: 'emi-1', sourceId: 'src-1', currencyCode: 'INR', amountMinor: 250000, startDate: '2026-11-30', totalOccurrences: 1 }),
+      makeSchedule({ id: 'emi-2', sourceId: 'src-2', currencyCode: 'USD', amountMinor: 10000, startDate: '2026-11-30', totalOccurrences: 1 }),
+    ],
+    endDate: '2026-12-28',
+  });
+
+  const availability = calculateAvailableAfterCommitments(
+    [
+      { currencyCode: 'INR', totalMinor: 600000 },
+      { currencyCode: 'USD', totalMinor: 4000 },
+      { currencyCode: 'EUR', totalMinor: 20000 },
+    ],
+    commitments,
+  );
+
+  assert.deepEqual(availability, [
+    { currencyCode: 'EUR', trackedMinor: 20000, committedMinor: 0, availableMinor: 20000, unpaidOccurrenceCount: 0 },
+    { currencyCode: 'INR', trackedMinor: 600000, committedMinor: 250000, availableMinor: 350000, unpaidOccurrenceCount: 1 },
+    { currencyCode: 'USD', trackedMinor: 4000, committedMinor: 10000, availableMinor: -6000, unpaidOccurrenceCount: 1 },
+  ]);
+});
+
+test('calculateAvailableAfterCommitments includes commitment-only currencies with zero tracked balance', () => {
+  const commitments = calculateEmiCommitments({
+    schedules: [
+      makeSchedule({ id: 'emi-1', sourceId: 'src-1', currencyCode: 'INR', amountMinor: 15000, startDate: '2026-12-01', totalOccurrences: 1 }),
+    ],
+    endDate: '2026-12-28',
+  });
+
+  const availability = calculateAvailableAfterCommitments([], commitments);
+  assert.deepEqual(availability, [
+    { currencyCode: 'INR', trackedMinor: 0, committedMinor: 15000, availableMinor: -15000, unpaidOccurrenceCount: 1 },
+  ]);
 });

@@ -49,7 +49,7 @@ Conceptually:
 - A negative result is a potential shortfall.
 - Do not label this value simply “balance”.
 
-The default horizon is unresolved and requires user approval.
+Approved default horizon: next 30 days (rolling 30-day window from today).
 
 ## 5. Reconciliation
 

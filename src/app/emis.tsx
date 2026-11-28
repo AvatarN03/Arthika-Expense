@@ -39,6 +39,11 @@ import {
   type EmiOccurrence,
 } from "@/domain/emi-occurrences";
 import {
+  addDaysToYyyyMmDd,
+  calculateEmiCommitments,
+  emiOccurrenceKey,
+} from "@/domain/emi-commitments";
+import {
   calculateOccurrenceStatus,
   occurrenceStatusColor,
   occurrenceStatusLabel,
@@ -54,9 +59,7 @@ function localToday(): string {
 }
 
 function horizonDate(): string {
-  const d = new Date();
-  d.setDate(d.getDate() + 90);
-  return d.toLocaleDateString("en-CA");
+  return addDaysToYyyyMmDd(localToday(), 90);
 }
 
 function formatDueDate(yyyyMmDd: string): string {
@@ -95,16 +98,16 @@ export default function EmisScreen() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([emiRepository.list(), sourceRepository.list()])
-      .then(async ([emiList, sourceList]) => {
+    Promise.all([
+      emiRepository.list(),
+      sourceRepository.list(),
+      transactionRepository.listAllEmiPayments(),
+    ])
+      .then(([emiList, sourceList, payments]) => {
         if (!active) return;
         setSchedules(emiList);
         setSources(sourceList);
-        const paymentsPerSchedule = await Promise.all(
-          emiList.map((schedule) => transactionRepository.listEmiPayments(schedule.id)),
-        );
-        if (!active) return;
-        setEmiPayments(paymentsPerSchedule.flat());
+        setEmiPayments(payments);
         setLoadError(null);
       })
       .catch((cause: unknown) => {
@@ -134,11 +137,11 @@ export default function EmisScreen() {
   );
 
   const paidKeys = useMemo(
-    () => new Set(emiPayments.map((p) => `${p.scheduleId}:${p.occurrenceNumber}`)),
+    () => new Set(emiPayments.map((p) => emiOccurrenceKey(p.scheduleId, p.occurrenceNumber))),
     [emiPayments],
   );
 
-  const { activeRows, pastRows, totalUpcomingMinor, upcomingCurrency } = useMemo(() => {
+  const { activeRows, pastRows, commitmentTotals } = useMemo(() => {
     const today = localToday();
     const horizon = horizonDate();
     const active: OccurrenceRow[] = [];
@@ -153,7 +156,7 @@ export default function EmisScreen() {
       for (const occ of occurrences) {
         const status = calculateOccurrenceStatus({
           dueDate: occ.dueDate,
-          isPaid: paidKeys.has(`${schedule.id}:${occ.occurrenceNumber}`),
+          isPaid: paidKeys.has(emiOccurrenceKey(schedule.id, occ.occurrenceNumber)),
           isSkipped: false,
           today,
         });
@@ -168,13 +171,14 @@ export default function EmisScreen() {
       return diff !== 0 ? diff : a.occurrence.dueDate.localeCompare(b.occurrence.dueDate);
     });
 
-    const unpaid = active.filter((r) => r.status !== "paid" && r.status !== "skipped");
-    const currency = unpaid[0]?.schedule.currencyCode ?? (sources[0]?.currencyCode ?? "INR");
-    const sameCurrency = unpaid.every((r) => r.schedule.currencyCode === currency);
-    const total = sameCurrency ? unpaid.reduce((sum, r) => sum + r.schedule.amountMinor, 0) : 0;
+    const commitments = calculateEmiCommitments({
+      schedules,
+      paidOccurrences: paidKeys,
+      endDate: horizon,
+    });
 
-    return { activeRows: active, pastRows: past, totalUpcomingMinor: total, upcomingCurrency: currency };
-  }, [schedules, sources, paidKeys]);
+    return { activeRows: active, pastRows: past, commitmentTotals: commitments.totals };
+  }, [schedules, paidKeys]);
 
   const visibleSchedules = useMemo(
     () => schedules.filter((s) => showCompleted || s.status !== "completed"),
@@ -229,11 +233,24 @@ export default function EmisScreen() {
           </View>
 
           <Card style={styles.summaryCard}>
-            <AmountDisplay
-              label="Upcoming commitments"
-              amount={formatMinor(totalUpcomingMinor, upcomingCurrency)}
-              size="compact"
-            />
+            {commitmentTotals.length === 0 ? (
+              <AmountDisplay
+                label="Upcoming commitments"
+                amount={formatMinor(0, sources[0]?.currencyCode ?? "INR")}
+                size="compact"
+              />
+            ) : (
+              commitmentTotals.map((total) => (
+                <AmountDisplay
+                  key={total.currencyCode}
+                  label={commitmentTotals.length > 1
+                    ? `Upcoming commitments · ${total.currencyCode}`
+                    : "Upcoming commitments"}
+                  amount={formatMinor(total.committedMinor, total.currencyCode)}
+                  size="compact"
+                />
+              ))
+            )}
             <ThemedText type="small" themeColor="textSecondary">
               Next 90 days · {activeRows.length} occurrence{activeRows.length === 1 ? "" : "s"}
             </ThemedText>

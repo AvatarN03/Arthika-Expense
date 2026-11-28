@@ -106,7 +106,7 @@ Statuses: Upcoming, Due today, Paid, Overdue, Skipped.
 - Do not treat future commitments as already deducted.
 - If no preferred source is assigned, do not silently allocate to an arbitrary source.
 
-The default horizon is unresolved. Do not invent one in code; ask for approval when implementing this metric.
+Approved default horizon: next 30 days (rolling 30-day window from today).
 
 ## 8. Notifications
 
@@ -158,7 +158,7 @@ Proposed hierarchy:
 - Money sources preview.
 - Recent activity.
 
-Keep it an everyday utility, not a reporting dashboard. Do not implement the available-after-commitments metric until its horizon is approved.
+Keep it an everyday utility, not a reporting dashboard. The approved default horizon for available-after-commitments is the next 30 days.
 
 ## 12. Backup and restore
 
