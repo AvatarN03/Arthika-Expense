@@ -1,6 +1,28 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 7.6 atomic payment-to-expense linking
+## Latest checkpoint: Phase 7.7 upcoming commitment calculations
+
+- Added a pure EMI commitment module in `src/domain/emi-commitments.ts` exposing
+  `calculateEmiCommitments` and `emiOccurrenceKey`. It computes unpaid EMI
+  commitments up to an explicit `endDate` (`YYYY-MM-DD`) horizon, grouped per
+  `(sourceId, currencyCode)` in `bySource` and totalled per `currencyCode` in
+  `totals` without converting or mixing currencies.
+- Reuses `generateOccurrences` from `src/domain/emi-occurrences.ts`, includes
+  only `active` schedules (excluding `paused` and `completed`), excludes paid
+  and skipped occurrences (accepting either a `Set<string>` of keys or an
+  array of `{ scheduleId, occurrenceNumber }` refs), and enforces safe-integer
+  minor-unit arithmetic and input validation.
+- Added 13 Node unit tests in `tests/emi-commitments.test.cjs` and registered it
+  in `package.json` under `test:domain`.
+- Thirty-eight database tests and ninety domain/helper tests (128 total) pass;
+  TypeScript and lint pass.
+- No UI or schema changes were made in this step; confirming the default
+  commitment horizon and wiring Home/EMIs belongs to Phase 7.8, and shortfall
+  warnings belong to Phase 7.9.
+- Next proposed subtask: Phase 7.8 confirm commitment horizon before Home
+  availability metric, after review.
+
+## Previous checkpoint: Phase 7.6 atomic payment-to-expense linking (historical)
 
 - Added migration 7 creating the `emi_payments` table (schema version 7),
   linking a schedule and occurrence number to the expense transaction that
@@ -466,7 +488,7 @@ transfer domain rules, atomic transfer persistence, a transfer form, transfer
 activity/source-effect display, transfer verification, the pure reconciliation
 calculation, atomic reconciliation/adjustment persistence, the source balance
 update flow, the cash reconciliation flow (6.4), EMI schedule persistence and
-management (7.1–7.5), and atomic EMI payment-to-expense linking (7.6) are
-implemented. Upcoming commitment calculations (7.7), the Home commitment
-horizon (7.8), and shortfall warnings (7.9) remain. Android runtime checks
-remain pending. Do not start Phase 7.7 automatically.
+management (7.1–7.5), and atomic EMI payment-to-expense linking (7.6), and pure upcoming commitment
+calculations (7.7) are implemented. Confirming the commitment horizon for Home
+(7.8) and shortfall warnings (7.9) remain. Android runtime checks remain
+pending. Do not start Phase 7.8 automatically.

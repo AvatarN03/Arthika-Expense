@@ -67,3 +67,13 @@ single adjustment to apply (credit when the entered balance is higher, debit
 when lower) or `null` when the two already agree. Historical transactions are
 never rewritten; the adjustment is applied once through the existing
 adjustment ledger entry.
+
+## EMI commitments
+
+[emi-commitments.ts](./emi-commitments.ts) exposes `calculateEmiCommitments(input)`,
+a pure function that sums unpaid EMI obligations up to a caller-supplied
+`endDate` (`YYYY-MM-DD`). It reuses [emi-occurrences.ts](./emi-occurrences.ts)
+to expand `active` schedules (excluding `paused` and `completed` schedules),
+excludes paid and explicitly skipped occurrences, and returns totals grouped per
+`(sourceId, currencyCode)` and per `currencyCode` without converting or mixing
+currencies. All amounts and sums are validated as safe integers in minor units.
