@@ -1,6 +1,27 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 7.9 per-source EMI shortfall warnings
+## Latest checkpoint: Phase 8.1 validate Expo Notifications on target platform
+
+- Installed `expo-notifications` (`~58.1.11`, SDK 58-compatible via
+  `npx expo install expo-notifications`) and added the `"expo-notifications"`
+  config plugin to `app.json`.
+- Added `src/lib/notifications-validation-core.ts` (pure capability and
+  permission orchestration tested under Node) and
+  `src/lib/notifications-validation.ts` (native `expo-notifications` adapter
+  with SDK 58 foreground handler `shouldShowBanner` / `shouldShowList` /
+  `shouldPlaySound: true`, Android `reminders` notification channel setup
+  before Android 13+ permission prompts, `SchedulableTriggerInputTypes.TIME_INTERVAL`,
+  and safe web fallback).
+- Added 6 unit tests in `tests/notifications-validation.test.cjs` registered
+  under `test:domain` in `package.json`.
+- Added a "Test local notification" row and live permission/feedback display to
+  Settings (`src/app/settings.tsx`) so local notification delivery can be
+  verified directly on Android / Expo Go without affecting web.
+- Thirty-eight database tests and one hundred five domain/helper tests (143
+  total) pass; TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 8.2 central notification service, after review.
+
+## Previous checkpoint: Phase 7.9 per-source EMI shortfall warnings (historical)
 
 - Added `calculateSourceShortfalls` and `SourceShortfall` in
   `src/domain/emi-commitments.ts`. It compares each source's tracked balance

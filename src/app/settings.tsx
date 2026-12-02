@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -14,6 +15,11 @@ import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import {
+  checkLocalNotificationSupport,
+  sendTestLocalNotification,
+  type NotificationSupportStatus,
+} from '@/lib/notifications-validation';
 
 type SettingRowProps = {
   title: string;
@@ -55,12 +61,55 @@ function SettingRow({ title, subtitle, value, onPress, trailing }: SettingRowPro
   );
 }
 
+const permissionStatusLabel: Record<NotificationSupportStatus, string> = {
+  granted: 'Allowed',
+  denied: 'Denied',
+  undetermined: 'Not asked',
+  unsupported: 'Mobile only',
+};
+
 export default function SettingsScreen() {
   const theme = useTheme();
   const [privacyMode, setPrivacyMode] = useState(false);
   const [appLock, setAppLock] = useState(false);
   const [biometrics, setBiometrics] = useState(true);
   const [notifications, setNotifications] = useState(true);
+  const [notificationStatus, setNotificationStatus] = useState<NotificationSupportStatus | null>(null);
+  const [notificationFeedback, setNotificationFeedback] = useState<string | null>(null);
+  const [isTestingNotification, setIsTestingNotification] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void checkLocalNotificationSupport()
+        .then((result) => {
+          if (!active) return;
+          setNotificationStatus(result.permissionStatus);
+        })
+        .catch(() => {
+          if (!active) return;
+          setNotificationStatus('unsupported');
+        });
+      return () => { active = false; };
+    }, []),
+  );
+
+  async function handleTestNotification() {
+    if (isTestingNotification) return;
+    setIsTestingNotification(true);
+    setNotificationFeedback(null);
+    try {
+      const result = await sendTestLocalNotification();
+      setNotificationStatus(result.permissionStatus);
+      setNotificationFeedback(result.message);
+    } catch (cause: unknown) {
+      setNotificationFeedback(
+        cause instanceof Error ? cause.message : 'Unable to schedule a test notification.',
+      );
+    } finally {
+      setIsTestingNotification(false);
+    }
+  }
 
   return (
     <ThemedView style={styles.screen}>
@@ -152,6 +201,34 @@ export default function SettingsScreen() {
                   />
                 }
               />
+              <SettingRow
+                title="Test local notification"
+                subtitle="Verify device permission and 2-second alert"
+                value={
+                  isTestingNotification
+                    ? 'Sending…'
+                    : notificationStatus
+                      ? permissionStatusLabel[notificationStatus]
+                      : undefined
+                }
+                onPress={isTestingNotification ? undefined : () => { void handleTestNotification(); }}
+              />
+              {notificationFeedback && (
+                <ThemedText
+                  type="small"
+                  themeColor={
+                    notificationStatus === 'granted'
+                      ? 'positive'
+                      : notificationStatus === 'denied'
+                        ? 'warning'
+                        : 'textSecondary'
+                  }
+                  style={styles.feedbackText}
+                  accessibilityRole="alert"
+                >
+                  {notificationFeedback}
+                </ThemedText>
+              )}
             </Card>
           </View>
 
@@ -194,5 +271,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three, padding: Spacing.three, minHeight: 56 },
   rowText: { flex: 1, gap: Spacing.half },
   rowTrailing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  feedbackText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
   pressed: { opacity: 0.72 },
 });
