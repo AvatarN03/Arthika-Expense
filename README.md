@@ -59,6 +59,7 @@ The app foundation and database infrastructure are implemented.
 - Atomic EMI payment-to-expense linking (schema migration): marking an instalment paid creates the linked expense and a one-per-occurrence payment record in a single transaction
 - Pure EMI commitment calculation (`calculateEmiCommitments`): sums unpaid occurrences of active schedules up to a horizon date, grouped per source and per currency
 - Home upcoming commitments & available-after-commitments metrics (approved 30-day rolling horizon)
+- Per-source EMI shortfall calculation (`calculateSourceShortfalls`) and shortfall warnings on Home (30-day horizon) and EMIs (90-day horizon)
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
@@ -67,8 +68,6 @@ The app foundation and database infrastructure are implemented.
 
 ### In progress or not yet implemented
 
-- Commitment and shortfall calculations
-- Per-source EMI shortfall warnings
 - Privacy masking
 - PIN/biometric app lock
 - Notifications

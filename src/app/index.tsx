@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AddExpenseForm } from '@/components/expenses/add-expense-form';
 import { ExpenseDetailModal } from '@/components/expenses/expense-detail-modal';
+import { ShortfallWarningsCard } from '@/components/emis/shortfall-warnings-card';
 import { TransferForm } from '@/components/transfers/transfer-form';
 import { AmountDisplay } from '@/components/ui/amount-display';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ import {
   addDaysToYyyyMmDd,
   calculateAvailableAfterCommitments,
   calculateEmiCommitments,
+  calculateSourceShortfalls,
   emiOccurrenceKey,
 } from '@/domain/emi-commitments';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -103,13 +105,20 @@ export default function HomeScreen() {
     void loadHomeData();
   }
 
-  const activeBalances = useMemo(
-    () => calculateTrackedBalances(sources, ledgerEntries),
-    [sources, ledgerEntries],
-  );
+  const activeBalances = useMemo(() => {
+    const activeIds = new Set(sources.map((source) => source.id));
+    return calculateTrackedBalances(
+      sources,
+      ledgerEntries.filter((entry) => activeIds.has(entry.sourceId)),
+    );
+  }, [sources, ledgerEntries]);
   const balanceById = useMemo(
     () => new Map(activeBalances.sources.map((balance) => [balance.sourceId, balance])),
     [activeBalances],
+  );
+  const sourceNameById = useMemo(
+    () => new Map(sources.map((source) => [source.id, source.name])),
+    [sources],
   );
 
   const today = new Date().toLocaleDateString('en-CA');
@@ -130,6 +139,14 @@ export default function HomeScreen() {
   const availability = useMemo(
     () => calculateAvailableAfterCommitments(activeBalances.totals, commitments),
     [activeBalances.totals, commitments],
+  );
+  const shortfalls = useMemo(
+    () => calculateSourceShortfalls(activeBalances.sources, commitments),
+    [activeBalances.sources, commitments],
+  );
+  const shortfallBySourceId = useMemo(
+    () => new Map(shortfalls.map((item) => [`${item.sourceId}\0${item.currencyCode}`, item])),
+    [shortfalls],
   );
   const totalUnpaidCount = useMemo(
     () => commitments.totals.reduce((sum, item) => sum + item.unpaidOccurrenceCount, 0),
@@ -242,6 +259,13 @@ export default function HomeScreen() {
                 </Card>
               </View>
 
+              <ShortfallWarningsCard
+                shortfalls={shortfalls}
+                sourceNameById={sourceNameById}
+                horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
+                horizonEndDateLabel={formatHorizonDate(horizonEndDate)}
+              />
+
               <View style={styles.actions}>
                 <Button label="Add expense" onPress={() => setAddExpenseVisible(true)} />
                 <Button label="Transfer" variant="secondary" onPress={() => setTransferVisible(true)} />
@@ -261,6 +285,7 @@ export default function HomeScreen() {
                     {sources.map((source) => {
                       const balanceMinor = balanceById.get(source.id)?.balanceMinor
                         ?? source.openingBalanceMinor;
+                      const sourceShortfall = shortfallBySourceId.get(`${source.id}\0${source.currencyCode}`);
                       return (
                         <View key={source.id} style={styles.listRow}>
                           <View style={styles.rowDetails}>
@@ -268,6 +293,11 @@ export default function HomeScreen() {
                             <ThemedText type="small" themeColor="textSecondary">
                               {source.currencyCode}
                             </ThemedText>
+                            {sourceShortfall && (
+                              <ThemedText type="small" themeColor="warning">
+                                {`Shortfall ${formatMinor(sourceShortfall.shortfallMinor, sourceShortfall.currencyCode)} (${formatMinor(sourceShortfall.committedMinor, sourceShortfall.currencyCode)} EMI in ${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
+                              </ThemedText>
+                            )}
                           </View>
                           <ThemedText type="smallBold">
                             {formatMinor(balanceMinor, source.currencyCode)}

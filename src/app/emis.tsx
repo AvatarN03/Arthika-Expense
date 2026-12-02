@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,9 +21,14 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
 import { EditEmi } from "@/components/emis/edit-emi";
+import { ShortfallWarningsCard } from "@/components/emis/shortfall-warnings-card";
 import { Spacing, Radii } from "@/constants/theme";
 import { useDatabase } from "@/database/database-provider";
-import { createTransactionRepository, type EmiPayment } from "@/database/repositories/transactions";
+import {
+  createTransactionRepository,
+  type EmiPayment,
+  type TransactionLedgerEntry,
+} from "@/database/repositories/transactions";
 import {
   createEmiScheduleRepository,
   type CreateEmiSchedule,
@@ -34,6 +40,7 @@ import {
   createMoneySourceRepository,
   type MoneySource,
 } from "@/database/repositories/money-sources";
+import { calculateTrackedBalances } from "@/domain/balance";
 import {
   generateOccurrences,
   type EmiOccurrence,
@@ -41,6 +48,7 @@ import {
 import {
   addDaysToYyyyMmDd,
   calculateEmiCommitments,
+  calculateSourceShortfalls,
   emiOccurrenceKey,
 } from "@/domain/emi-commitments";
 import {
@@ -54,12 +62,14 @@ import { useTheme } from "@/hooks/use-theme";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+const EMI_HORIZON_DAYS = 90;
+
 function localToday(): string {
   return new Date().toLocaleDateString("en-CA");
 }
 
 function horizonDate(): string {
-  return addDaysToYyyyMmDd(localToday(), 90);
+  return addDaysToYyyyMmDd(localToday(), EMI_HORIZON_DAYS);
 }
 
 function formatDueDate(yyyyMmDd: string): string {
@@ -88,42 +98,50 @@ export default function EmisScreen() {
   const [schedules, setSchedules] = useState<EmiSchedule[]>([]);
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [isAddVisible, setAddVisible] = useState(false);
   const [editTargetId, setEditTargetId] = useState<string | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
+  const loadEmisData = useCallback((isCancelled?: () => boolean) => {
+    return Promise.all([
       emiRepository.list(),
       sourceRepository.list(),
       transactionRepository.listAllEmiPayments(),
+      transactionRepository.listLedgerEntries(),
     ])
-      .then(([emiList, sourceList, payments]) => {
-        if (!active) return;
+      .then(([emiList, sourceList, payments, entries]) => {
+        if (isCancelled?.()) return;
         setSchedules(emiList);
         setSources(sourceList);
         setEmiPayments(payments);
+        setLedgerEntries(entries);
         setLoadError(null);
       })
       .catch((cause: unknown) => {
-        if (!active) return;
+        if (isCancelled?.()) return;
         setLoadError(cause instanceof Error ? cause.message : "Unable to load EMI schedules.");
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (!isCancelled?.()) setIsLoading(false);
       });
-    return () => { active = false; };
-  }, [emiRepository, sourceRepository, transactionRepository, refreshKey]);
+  }, [emiRepository, sourceRepository, transactionRepository]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadEmisData(() => !active);
+      return () => { active = false; };
+    }, [loadEmisData]),
+  );
 
   function refresh() {
     setIsLoading(true);
     setLoadError(null);
-    setRefreshKey((v) => v + 1);
+    return loadEmisData();
   }
 
   const sourceNameById = useMemo(
@@ -141,7 +159,7 @@ export default function EmisScreen() {
     [emiPayments],
   );
 
-  const { activeRows, pastRows, commitmentTotals } = useMemo(() => {
+  const { activeRows, pastRows, commitmentTotals, shortfalls } = useMemo(() => {
     const today = localToday();
     const horizon = horizonDate();
     const active: OccurrenceRow[] = [];
@@ -177,8 +195,19 @@ export default function EmisScreen() {
       endDate: horizon,
     });
 
-    return { activeRows: active, pastRows: past, commitmentTotals: commitments.totals };
-  }, [schedules, paidKeys]);
+    const activeIds = new Set(sources.map((source) => source.id));
+    const balances = calculateTrackedBalances(
+      sources,
+      ledgerEntries.filter((entry) => activeIds.has(entry.sourceId)),
+    );
+
+    return {
+      activeRows: active,
+      pastRows: past,
+      commitmentTotals: commitments.totals,
+      shortfalls: calculateSourceShortfalls(balances.sources, commitments),
+    };
+  }, [schedules, paidKeys, sources, ledgerEntries]);
 
   const visibleSchedules = useMemo(
     () => schedules.filter((s) => showCompleted || s.status !== "completed"),
@@ -252,9 +281,15 @@ export default function EmisScreen() {
               ))
             )}
             <ThemedText type="small" themeColor="textSecondary">
-              Next 90 days · {activeRows.length} occurrence{activeRows.length === 1 ? "" : "s"}
+              Next {EMI_HORIZON_DAYS} days · {activeRows.length} occurrence{activeRows.length === 1 ? "" : "s"}
             </ThemedText>
           </Card>
+
+          <ShortfallWarningsCard
+            shortfalls={shortfalls}
+            sourceNameById={sourceNameById}
+            horizonDays={EMI_HORIZON_DAYS}
+          />
 
           <View style={styles.actions}>
             <Button label="Add EMI" onPress={() => setAddVisible(true)} />

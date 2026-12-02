@@ -1,6 +1,31 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 7.8 Home commitment horizon and availability
+## Latest checkpoint: Phase 7.9 per-source EMI shortfall warnings
+
+- Added `calculateSourceShortfalls` and `SourceShortfall` in
+  `src/domain/emi-commitments.ts`. It compares each source's tracked balance
+  against its combined unpaid EMI commitments within the horizon without
+  mixing currencies, returning sources where `committedMinor > trackedMinor`
+  (including negative tracked balances and missing/archived source balances
+  treated as zero).
+- Added 4 unit tests in `tests/emi-commitments.test.cjs` covering combined
+  per-source EMIs, covered/zero-commitment exclusions, negative balances, paid
+  EMI exclusions, currency isolation, duplicate-source validation, and
+  safe-integer overflow checks.
+- Added the reusable `ShortfallWarningsCard` component in
+  `src/components/emis/shortfall-warnings-card.tsx` showing affected source
+  names, tracked balance, upcoming EMI count/total, potential shortfall, and
+  the explicit horizon.
+- Wired shortfall warnings into Home (`src/app/index.tsx`, 30-day rolling
+  horizon, both the summary warning card and per-source inline warning text)
+  and EMIs (`src/app/emis.tsx`, 90-day horizon, with `useFocusEffect` and
+  active-source ledger filtering so cross-tab balance changes stay fresh).
+- Thirty-eight database tests and ninety-nine domain/helper tests (137 total)
+  pass; TypeScript and lint pass.
+- Phase 7 (EMI) is now complete. Next proposed subtask: Phase 8.1 validate
+  Expo Notifications on target platform, after review.
+
+## Previous checkpoint: Phase 7.8 Home commitment horizon and availability (historical)
 
 - User approved the default Home commitment horizon as **next 30 days**
   (`DEFAULT_COMMITMENT_HORIZON_DAYS = 30`), recorded in `docs/FEATURES.md`,

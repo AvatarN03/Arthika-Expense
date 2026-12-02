@@ -16,7 +16,7 @@
  */
 
 import type { EmiFrequency, EmiStatus } from '../database/repositories/emi-schedules';
-import type { CurrencyTotal } from './balance';
+import type { CurrencyTotal, SourceBalance } from './balance';
 import { generateOccurrences } from './emi-occurrences';
 
 /**
@@ -78,6 +78,15 @@ export type CurrencyAvailability = {
   trackedMinor: number;
   committedMinor: number;
   availableMinor: number;
+  unpaidOccurrenceCount: number;
+};
+
+export type SourceShortfall = {
+  sourceId: string;
+  currencyCode: string;
+  trackedMinor: number;
+  committedMinor: number;
+  shortfallMinor: number;
   unpaidOccurrenceCount: number;
 };
 
@@ -361,4 +370,74 @@ export function calculateAvailableAfterCommitments(
         unpaidOccurrenceCount: entry.unpaidOccurrenceCount,
       };
     });
+}
+
+/**
+ * Computes per-source EMI shortfalls where a source's tracked balance is lower
+ * than its upcoming unpaid EMI commitments within the horizon. Currencies are
+ * never mixed or converted; sources without a shortfall are omitted.
+ */
+export function calculateSourceShortfalls(
+  sourceBalances: readonly SourceBalance[],
+  commitments: EmiCommitmentsResult,
+): SourceShortfall[] {
+  if (!Array.isArray(sourceBalances)) {
+    throw new Error('sourceBalances must be an array.');
+  }
+  if (!commitments || typeof commitments !== 'object' || !Array.isArray(commitments.bySource)) {
+    throw new Error('commitments.bySource must be an array.');
+  }
+
+  const balanceBySourceId = new Map<string, SourceBalance>();
+  for (const source of sourceBalances) {
+    assertNonEmptyText(source.sourceId, 'Source ID');
+    assertCurrencyCode(source.currencyCode);
+    assertSafeInteger(source.balanceMinor, 'Source tracked balance');
+    if (balanceBySourceId.has(source.sourceId)) {
+      throw new Error(`Duplicate source ID: ${source.sourceId}`);
+    }
+    balanceBySourceId.set(source.sourceId, source);
+  }
+
+  const shortfalls: SourceShortfall[] = [];
+  for (const commitment of commitments.bySource) {
+    assertNonEmptyText(commitment.sourceId, 'Commitment source ID');
+    assertCurrencyCode(commitment.currencyCode);
+    assertSafeInteger(commitment.committedMinor, 'Committed source amount');
+    if (commitment.committedMinor < 0) {
+      throw new Error('Committed source amount must be non-negative.');
+    }
+    assertSafeInteger(commitment.unpaidOccurrenceCount, 'Unpaid occurrence count');
+    if (commitment.unpaidOccurrenceCount < 0) {
+      throw new Error('Unpaid occurrence count must be non-negative.');
+    }
+
+    if (commitment.committedMinor === 0 || commitment.unpaidOccurrenceCount === 0) {
+      continue;
+    }
+
+    const source = balanceBySourceId.get(commitment.sourceId);
+    const trackedMinor =
+      source && source.currencyCode === commitment.currencyCode ? source.balanceMinor : 0;
+
+    const shortfallMinor = commitment.committedMinor - trackedMinor;
+    assertSafeInteger(shortfallMinor, 'Source shortfall');
+
+    if (shortfallMinor > 0) {
+      shortfalls.push({
+        sourceId: commitment.sourceId,
+        currencyCode: commitment.currencyCode,
+        trackedMinor,
+        committedMinor: commitment.committedMinor,
+        shortfallMinor,
+        unpaidOccurrenceCount: commitment.unpaidOccurrenceCount,
+      });
+    }
+  }
+
+  return shortfalls.sort(
+    (left, right) =>
+      compareStrings(left.sourceId, right.sourceId) ||
+      compareStrings(left.currencyCode, right.currencyCode),
+  );
 }

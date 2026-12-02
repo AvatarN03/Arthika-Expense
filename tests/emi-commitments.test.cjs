@@ -6,6 +6,7 @@ const {
   addDaysToYyyyMmDd,
   calculateAvailableAfterCommitments,
   calculateEmiCommitments,
+  calculateSourceShortfalls,
   emiOccurrenceKey,
 } = require('../src/domain/emi-commitments.ts');
 
@@ -343,4 +344,142 @@ test('calculateAvailableAfterCommitments includes commitment-only currencies wit
   assert.deepEqual(availability, [
     { currencyCode: 'INR', trackedMinor: 0, committedMinor: 15000, availableMinor: -15000, unpaidOccurrenceCount: 1 },
   ]);
+});
+
+// ── Per-source shortfall warnings ─────────────────────────────────────────────
+
+test('calculateSourceShortfalls flags sources whose tracked balance cannot cover upcoming commitments', () => {
+  const commitments = calculateEmiCommitments({
+    schedules: [
+      // Tracked 1,500.00 vs committed 2,000.00 -> shortfall 500.00
+      makeSchedule({ id: 'emi-short', sourceId: 'src-hdfc', amountMinor: 200000, startDate: '2026-12-05', totalOccurrences: 1 }),
+      // Tracked 5,000.00 vs committed 5,000.00 -> covered (exact)
+      makeSchedule({ id: 'emi-exact', sourceId: 'src-sbi', amountMinor: 500000, startDate: '2026-12-10', totalOccurrences: 1 }),
+      // Tracked 3,000.00 vs combined 1,500 + 2,500 = 4,000.00 -> shortfall 1,000.00
+      makeSchedule({ id: 'emi-combo-1', sourceId: 'src-axis', amountMinor: 150000, startDate: '2026-12-03', totalOccurrences: 1 }),
+      makeSchedule({ id: 'emi-combo-2', sourceId: 'src-axis', amountMinor: 250000, startDate: '2026-12-15', totalOccurrences: 1 }),
+    ],
+    endDate: '2026-12-28',
+  });
+
+  const shortfalls = calculateSourceShortfalls(
+    [
+      { sourceId: 'src-hdfc', currencyCode: 'INR', balanceMinor: 150000 },
+      { sourceId: 'src-sbi', currencyCode: 'INR', balanceMinor: 500000 },
+      { sourceId: 'src-axis', currencyCode: 'INR', balanceMinor: 300000 },
+      { sourceId: 'src-neg-no-emi', currencyCode: 'INR', balanceMinor: -50000 },
+    ],
+    commitments,
+  );
+
+  assert.deepEqual(shortfalls, [
+    {
+      sourceId: 'src-axis',
+      currencyCode: 'INR',
+      trackedMinor: 300000,
+      committedMinor: 400000,
+      shortfallMinor: 100000,
+      unpaidOccurrenceCount: 2,
+    },
+    {
+      sourceId: 'src-hdfc',
+      currencyCode: 'INR',
+      trackedMinor: 150000,
+      committedMinor: 200000,
+      shortfallMinor: 50000,
+      unpaidOccurrenceCount: 1,
+    },
+  ]);
+});
+
+test('calculateSourceShortfalls increases shortfall for negative tracked balances and excludes paid EMIs', () => {
+  const commitments = calculateEmiCommitments({
+    schedules: [
+      makeSchedule({ id: 'emi-neg', sourceId: 'src-neg', amountMinor: 50000, startDate: '2026-12-01', totalOccurrences: 1 }),
+      makeSchedule({ id: 'emi-paid', sourceId: 'src-paid', amountMinor: 50000, startDate: '2026-12-01', totalOccurrences: 1 }),
+    ],
+    paidOccurrences: [{ scheduleId: 'emi-paid', occurrenceNumber: 1 }],
+    endDate: '2026-12-28',
+  });
+
+  const shortfalls = calculateSourceShortfalls(
+    [
+      { sourceId: 'src-neg', currencyCode: 'INR', balanceMinor: -10000 },
+      { sourceId: 'src-paid', currencyCode: 'INR', balanceMinor: 0 },
+    ],
+    commitments,
+  );
+
+  assert.deepEqual(shortfalls, [
+    {
+      sourceId: 'src-neg',
+      currencyCode: 'INR',
+      trackedMinor: -10000,
+      committedMinor: 50000,
+      shortfallMinor: 60000,
+      unpaidOccurrenceCount: 1,
+    },
+  ]);
+});
+
+test('calculateSourceShortfalls does not mix currencies and treats missing source balance as zero', () => {
+  const commitments = calculateEmiCommitments({
+    schedules: [
+      makeSchedule({ id: 'emi-usd', sourceId: 'src-inr-only', currencyCode: 'USD', amountMinor: 10000, startDate: '2026-12-05', totalOccurrences: 1 }),
+      makeSchedule({ id: 'emi-missing', sourceId: 'src-archived', currencyCode: 'INR', amountMinor: 75000, startDate: '2026-12-05', totalOccurrences: 1 }),
+    ],
+    endDate: '2026-12-28',
+  });
+
+  const shortfalls = calculateSourceShortfalls(
+    [{ sourceId: 'src-inr-only', currencyCode: 'INR', balanceMinor: 9999999 }],
+    commitments,
+  );
+
+  assert.deepEqual(shortfalls, [
+    {
+      sourceId: 'src-archived',
+      currencyCode: 'INR',
+      trackedMinor: 0,
+      committedMinor: 75000,
+      shortfallMinor: 75000,
+      unpaidOccurrenceCount: 1,
+    },
+    {
+      sourceId: 'src-inr-only',
+      currencyCode: 'USD',
+      trackedMinor: 0,
+      committedMinor: 10000,
+      shortfallMinor: 10000,
+      unpaidOccurrenceCount: 1,
+    },
+  ]);
+});
+
+test('calculateSourceShortfalls rejects duplicate sources and unsafe integer overflow', () => {
+  const emptyCommitments = { bySource: [], totals: [] };
+  assert.throws(
+    () =>
+      calculateSourceShortfalls(
+        [
+          { sourceId: 'src-1', currencyCode: 'INR', balanceMinor: 100 },
+          { sourceId: 'src-1', currencyCode: 'INR', balanceMinor: 200 },
+        ],
+        emptyCommitments,
+      ),
+    /Duplicate source ID/,
+  );
+  assert.throws(
+    () =>
+      calculateSourceShortfalls(
+        [{ sourceId: 'src-1', currencyCode: 'INR', balanceMinor: -10 }],
+        {
+          bySource: [
+            { sourceId: 'src-1', currencyCode: 'INR', committedMinor: Number.MAX_SAFE_INTEGER, unpaidOccurrenceCount: 1 },
+          ],
+          totals: [],
+        },
+      ),
+    /safe integer/,
+  );
 });
