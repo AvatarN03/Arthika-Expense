@@ -18,6 +18,7 @@ import { Spacing } from '@/constants/theme';
 import { useDatabase } from '@/database/database-provider';
 import { createEmiScheduleRepository, type EmiSchedule } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
+import { createReminderPreferencesRepository } from '@/database/repositories/reminder-preferences';
 import {
   createTransactionRepository,
   type EmiPayment,
@@ -35,6 +36,8 @@ import {
 } from '@/domain/emi-commitments';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { formatMinor } from '@/lib/money';
+import { syncEmiReminders } from '@/services/emi-reminders';
+import { syncShortfallAlertsFromData } from '@/services/shortfall-reminders';
 
 function formatActivityDate(occurredAt: string): string {
   const date = new Date(occurredAt);
@@ -53,6 +56,7 @@ export default function HomeScreen() {
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
+  const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
@@ -75,7 +79,8 @@ export default function HomeScreen() {
       transactionRepository.list({ limit: 5 }),
       emiRepository.list({ status: 'active' }),
       transactionRepository.listAllEmiPayments(),
-    ]).then(([sourceList, entries, activity, schedules, payments]) => {
+      preferencesRepository.get(),
+    ]).then(([sourceList, entries, activity, schedules, payments, prefs]) => {
       if (isCancelled?.()) return;
       setSources(sourceList);
       setLedgerEntries(entries);
@@ -83,13 +88,29 @@ export default function HomeScreen() {
       setActiveSchedules(schedules);
       setEmiPayments(payments);
       setLoadError(null);
+      void syncEmiReminders({
+        schedules,
+        sourceNameById: new Map(sourceList.map((source) => [source.id, source.name])),
+        paidOccurrences: payments,
+        enabled: prefs.emiRemindersEnabled,
+        leadDays: prefs.emiLeadDays,
+        reminderHour: prefs.reminderHour,
+      }).catch(() => {});
+      void syncShortfallAlertsFromData({
+        sources: sourceList,
+        ledgerEntries: entries,
+        schedules,
+        paidOccurrences: payments,
+        enabled: prefs.shortfallAlertsEnabled,
+        reminderHour: prefs.reminderHour,
+      }).catch(() => {});
     }).catch((cause: unknown) => {
       if (isCancelled?.()) return;
       setLoadError(cause instanceof Error ? cause.message : 'Unable to load your money.');
     }).finally(() => {
       if (!isCancelled?.()) setIsLoading(false);
     });
-  }, [sourceRepository, transactionRepository, emiRepository]);
+  }, [sourceRepository, transactionRepository, emiRepository, preferencesRepository]);
 
   useFocusEffect(
     useCallback(() => {

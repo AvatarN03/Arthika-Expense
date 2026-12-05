@@ -1,6 +1,121 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 8.1 validate Expo Notifications on target platform
+## Latest checkpoint: Phase 8.6 shortfall notification triggers
+
+- Extracted shared `reconcileNotificationsForPrefix` into
+  `src/services/notifications-core.ts` and reused it in both
+  `src/services/emi-reminders-core.ts` and the new
+  `src/services/shortfall-reminders-core.ts`.
+- Added pure shortfall reminder planning in `src/domain/shortfall-reminders.ts`
+  (`planShortfallReminders`, `shortfallReminderIdentifier`,
+  `nextShortfallTriggerAt`), formatting per-source 30-day shortfall alerts for
+  the next occurrence of the user's preferred `reminderHour` under the
+  `shortfall:` prefix.
+- Added `syncShortfallReminders` and `syncShortfallAlertsFromData` in
+  `src/services/shortfall-reminders.ts` to compute 30-day shortfalls from
+  active sources, ledger entries, active EMIs, and payments, scheduling alerts
+  when `shortfallAlertsEnabled` is true and pruning resolved or disabled alerts
+  without touching `emi:` notifications.
+- Wired `syncShortfallAlertsFromData` into Home (`src/app/index.tsx`), EMIs
+  (`src/app/emis.tsx`), and Settings (`src/app/settings.tsx`).
+- Added 5 unit tests in `tests/shortfall-reminders.test.cjs` registered under
+  `test:domain` in `package.json` (164 total tests: 41 database + 123
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Phase 8 (Notifications) is now complete. Next proposed subtask: Phase 9.1
+  global privacy state and amount masking, after review.
+
+## Previous checkpoint: Phase 8.5 optional reminder preferences (historical)
+
+- Added migration 8 (`src/database/migrations/008-app-settings.ts`, schema
+  version 8) creating the `app_settings` table; version-zero through
+  version-seven databases upgrade without a reset.
+- Added `createReminderPreferencesRepository` in
+  `src/database/repositories/reminder-preferences.ts` persisting
+  `emiRemindersEnabled` (default `true`), `emiLeadDays` (default `[3, 1, 0]`),
+  `reminderHour` (default `9`), and `shortfallAlertsEnabled` (default `false`).
+- Extended `syncEmiRemindersWithService` and `rescheduleEmiScheduleWithService`
+  with an `enabled` flag (`enabled: false` prunes all `emi:` notifications).
+- Wired reminder preference controls (Payment reminders switch, Reminder timing
+  lead-day chips, Preferred time preset chips, Shortfall alerts toggle, and a
+  local-only caveat) into Settings (`src/app/settings.tsx`) with immediate
+  `syncEmiReminders` updates on change, and loaded persisted preferences in
+  Home (`src/app/index.tsx`) and EMIs (`src/app/emis.tsx`) before syncing.
+- Added 3 real-SQLite tests in `tests/reminder-preferences.test.cjs` and 1
+  disabled/custom-preference test in `tests/emi-reminders.test.cjs` (159 total
+  tests: 41 database + 118 domain/helper); updated schema v8 assertions in
+  `tests/database.test.cjs` and `tests/transactions.test.cjs`. TypeScript
+  (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 8.6 shortfall notification triggers, after
+  review.
+
+## Previous checkpoint: Phase 8.4 edit/pause/complete/cancel/reschedule behaviour (historical)
+
+- Added `emiSchedulePrefix` and `emiOccurrencePrefix` in
+  `src/domain/emi-reminders.ts` so reminders can be targeted per schedule or
+  per occurrence.
+- Added `cancelEmiScheduleRemindersWithService`,
+  `cancelEmiOccurrenceRemindersWithService`, and
+  `rescheduleEmiScheduleWithService` (sharing a single
+  `reconcileRemindersForPrefix` path that prunes stale OS notifications even if
+  permission was later denied) in `src/services/emi-reminders-core.ts`, and
+  exported wrappers in `src/services/emi-reminders.ts`.
+- Updated `EditEmi` (`src/components/emis/edit-emi.tsx`) to pass the saved
+  `EmiSchedule` back to `onSaved`, and wired lifecycle reminder hooks into
+  `src/app/emis.tsx` (create, edit save, pause/complete cancel, resume
+  reschedule, and mark-paid occurrence cancel) and `src/app/index.tsx`
+  (non-blocking `syncEmiReminders` on Home load).
+- Updated `src/services/notifications.ts` to simplify Android channel creation
+  (`name` + `importance`) with a safe fallback when Expo Go's
+  `ExpoNotificationChannelManager` rejects custom channel calls.
+- Added 4 lifecycle unit tests in `tests/emi-reminders.test.cjs` (155 total
+  tests: 38 database + 117 domain/helper); TypeScript (`tsc --noEmit`) and
+  Expo ESLint pass.
+- Next proposed subtask: Phase 8.5 optional reminder preferences, after review.
+
+## Previous checkpoint: Phase 8.3 EMI reminder scheduling (historical)
+
+- Added pure reminder planning in `src/domain/emi-reminders.ts`
+  (`planEmiReminders`, `emiReminderIdentifier`). For active EMI schedules
+  within a 60-day rolling horizon (`DEFAULT_EMI_REMINDER_HORIZON_DAYS`), it
+  plans local 09:00 reminders at **3 days before**, **1 day before**, and **on
+  the due date** (`[3, 1, 0]`), excluding paid, skipped, paused, completed, and
+  past-time triggers and producing deterministic `emi:` identifiers.
+- Added `src/services/emi-reminders-core.ts` (`syncEmiRemindersWithService`)
+  and `src/services/emi-reminders.ts` (`syncEmiReminders`) to prune stale
+  `emi:` notifications and schedule current ones idempotently through the
+  central `notificationService` (leaving non-EMI notifications untouched and
+  respecting web/denied states).
+- Wired `syncEmiReminders` into the EMIs screen (`src/app/emis.tsx`) on load.
+- Added 6 unit tests in `tests/emi-reminders.test.cjs` registered under
+  `test:domain` in `package.json`.
+- Thirty-eight database tests and one hundred thirteen domain/helper tests (151
+  total) pass; TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 8.4 edit/pause/complete/cancel/reschedule
+  behaviour, after review.
+
+## Previous checkpoint: Phase 8.2 central notification service (historical)
+
+- Added `src/services/notifications-core.ts` (`createNotificationService`,
+  `buildNotificationIdentifier`) and `src/services/notifications.ts`
+  (`notificationService`) as the single central local-notification boundary for
+  the app.
+- Exposes `isSupported`, `ensureReady`, `getPermissionStatus`,
+  `requestPermissions`, `scheduleAt` (using `SchedulableTriggerInputTypes.DATE`),
+  `scheduleInSeconds` (using `SchedulableTriggerInputTypes.TIME_INTERVAL`),
+  `sendTestNotification`, `cancelById`, `cancelByPrefix`, `cancelAll`, and
+  `listScheduled`. Enforces deterministic identifiers, past-trigger rejection,
+  permission guards, Android `reminders` channel setup, SDK 58 foreground
+  banner/sound config, and web-unsupported fallbacks.
+- Migrated Settings (`src/app/settings.tsx`) onto `notificationService` and
+  removed the temporary Phase 8.1 `src/lib/notifications-validation*.ts` and
+  `tests/notifications-validation.test.cjs` files.
+- Added 8 unit tests in `tests/notifications-service.test.cjs` registered
+  under `test:domain` in `package.json`.
+- Thirty-eight database tests and one hundred seven domain/helper tests (145
+  total) pass; TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 8.3 EMI reminder scheduling, after review.
+
+## Previous checkpoint: Phase 8.1 validate Expo Notifications on target platform (historical)
 
 - Installed `expo-notifications` (`~58.1.11`, SDK 58-compatible via
   `npx expo install expo-notifications`) and added the `"expo-notifications"`

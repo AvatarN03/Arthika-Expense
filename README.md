@@ -60,6 +60,7 @@ The app foundation and database infrastructure are implemented.
 - Pure EMI commitment calculation (`calculateEmiCommitments`): sums unpaid occurrences of active schedules up to a horizon date, grouped per source and per currency
 - Home upcoming commitments & available-after-commitments metrics (approved 30-day rolling horizon)
 - Per-source EMI shortfall calculation (`calculateSourceShortfalls`) and shortfall warnings on Home (30-day horizon) and EMIs (90-day horizon)
+- Local notification service (`expo-notifications` SDK 58), EMI payment reminders (3d, 1d, due day) with lifecycle cancel/reschedule, persisted reminder preferences in Settings, and optional 30-day shortfall alert triggers
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
@@ -70,10 +71,9 @@ The app foundation and database infrastructure are implemented.
 
 - Privacy masking
 - PIN/biometric app lock
-- Notifications
 - Backup and restore
 
-Sources, Home, Activity, and EMIs now read and write the local database: Add Expense, Transfer, reconciliation, and EMI payments persist to the ledger. Settings still contains representative or placeholder UI.
+Sources, Home, Activity, EMIs, and reminder preferences in Settings now read and write the local database: Add Expense, Transfer, reconciliation, EMI payments, and reminder settings persist locally. Privacy, app lock, and backup/restore in Settings still contain placeholder UI.
 
 For the detailed product scope, see [PRD](docs/PRD.md) and [functional requirements](docs/FEATURES.md). For implementation status, see [progress](docs/PROGRESS.md) and [roadmap](docs/ROADMAP.md).
 

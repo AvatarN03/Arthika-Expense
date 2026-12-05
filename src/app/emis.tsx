@@ -40,6 +40,11 @@ import {
   createMoneySourceRepository,
   type MoneySource,
 } from "@/database/repositories/money-sources";
+import {
+  createReminderPreferencesRepository,
+  DEFAULT_REMINDER_PREFERENCES,
+  type ReminderPreferences,
+} from "@/database/repositories/reminder-preferences";
 import { calculateTrackedBalances } from "@/domain/balance";
 import {
   generateOccurrences,
@@ -59,6 +64,13 @@ import {
 } from "@/domain/emi-status";
 import { formatMinor, parseMajorToMinor } from "@/lib/money";
 import { useTheme } from "@/hooks/use-theme";
+import {
+  cancelEmiOccurrenceReminders,
+  cancelEmiScheduleReminders,
+  rescheduleEmiSchedule,
+  syncEmiReminders,
+} from "@/services/emi-reminders";
+import { syncShortfallAlertsFromData } from "@/services/shortfall-reminders";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -94,11 +106,13 @@ export default function EmisScreen() {
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
+  const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
 
   const [schedules, setSchedules] = useState<EmiSchedule[]>([]);
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -112,14 +126,32 @@ export default function EmisScreen() {
       sourceRepository.list(),
       transactionRepository.listAllEmiPayments(),
       transactionRepository.listLedgerEntries(),
+      preferencesRepository.get(),
     ])
-      .then(([emiList, sourceList, payments, entries]) => {
+      .then(([emiList, sourceList, payments, entries, prefs]) => {
         if (isCancelled?.()) return;
         setSchedules(emiList);
         setSources(sourceList);
         setEmiPayments(payments);
         setLedgerEntries(entries);
+        setReminderPrefs(prefs);
         setLoadError(null);
+        void syncEmiReminders({
+          schedules: emiList,
+          sourceNameById: new Map(sourceList.map((source) => [source.id, source.name])),
+          paidOccurrences: payments,
+          enabled: prefs.emiRemindersEnabled,
+          leadDays: prefs.emiLeadDays,
+          reminderHour: prefs.reminderHour,
+        }).catch(() => {});
+        void syncShortfallAlertsFromData({
+          sources: sourceList,
+          ledgerEntries: entries,
+          schedules: emiList,
+          paidOccurrences: payments,
+          enabled: prefs.shortfallAlertsEnabled,
+          reminderHour: prefs.reminderHour,
+        }).catch(() => {});
       })
       .catch((cause: unknown) => {
         if (isCancelled?.()) return;
@@ -128,7 +160,7 @@ export default function EmisScreen() {
       .finally(() => {
         if (!isCancelled?.()) setIsLoading(false);
       });
-  }, [emiRepository, sourceRepository, transactionRepository]);
+  }, [emiRepository, sourceRepository, transactionRepository, preferencesRepository]);
 
   useFocusEffect(
     useCallback(() => {
@@ -222,7 +254,19 @@ export default function EmisScreen() {
   async function handleSetStatus(id: string, status: EmiStatus) {
     setActionError(null);
     try {
-      await emiRepository.setStatus(id, status);
+      const updated = await emiRepository.setStatus(id, status);
+      if (status === "paused" || status === "completed") {
+        void cancelEmiScheduleReminders(id).catch(() => {});
+      } else if (updated) {
+        void rescheduleEmiSchedule({
+          schedule: updated,
+          sourceName: sourceNameById.get(updated.sourceId),
+          paidOccurrences: paidKeys,
+          enabled: reminderPrefs.emiRemindersEnabled,
+          leadDays: reminderPrefs.emiLeadDays,
+          reminderHour: reminderPrefs.reminderHour,
+        }).catch(() => {});
+      }
       refresh();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Unable to update this EMI.");
@@ -230,7 +274,14 @@ export default function EmisScreen() {
   }
 
   async function handleCreate(input: CreateEmiSchedule) {
-    await emiRepository.create(input);
+    const created = await emiRepository.create(input);
+    void rescheduleEmiSchedule({
+      schedule: created,
+      sourceName: sourceNameById.get(created.sourceId),
+      enabled: reminderPrefs.emiRemindersEnabled,
+      leadDays: reminderPrefs.emiLeadDays,
+      reminderHour: reminderPrefs.reminderHour,
+    }).catch(() => {});
     refresh();
   }
 
@@ -244,6 +295,10 @@ export default function EmisScreen() {
         occurredAt: new Date().toISOString(),
         description: `EMI: ${row.schedule.name}`,
       });
+      void cancelEmiOccurrenceReminders(
+        row.schedule.id,
+        row.occurrence.occurrenceNumber,
+      ).catch(() => {});
       await refresh();
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "Unable to mark this EMI instalment as paid.");
@@ -411,7 +466,20 @@ export default function EmisScreen() {
           <EditEmi
             schedule={editTarget}
             onClose={() => setEditTargetId(null)}
-            onSaved={() => { setEditTargetId(null); refresh(); }}
+            onSaved={(updated) => {
+              setEditTargetId(null);
+              if (updated) {
+                void rescheduleEmiSchedule({
+                  schedule: updated,
+                  sourceName: sourceNameById.get(updated.sourceId),
+                  paidOccurrences: paidKeys,
+                  enabled: reminderPrefs.emiRemindersEnabled,
+                  leadDays: reminderPrefs.emiLeadDays,
+                  reminderHour: reminderPrefs.reminderHour,
+                }).catch(() => {});
+              }
+              refresh();
+            }}
           />
         )}
       </Modal>

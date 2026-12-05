@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -13,13 +13,25 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Radii, Spacing } from '@/constants/theme';
+import { useDatabase } from '@/database/database-provider';
+import { createEmiScheduleRepository } from '@/database/repositories/emi-schedules';
+import { createMoneySourceRepository } from '@/database/repositories/money-sources';
 import {
-  checkLocalNotificationSupport,
-  sendTestLocalNotification,
-  type NotificationSupportStatus,
-} from '@/lib/notifications-validation';
+  ALLOWED_EMI_LEAD_DAYS,
+  ALLOWED_REMINDER_HOURS,
+  DEFAULT_REMINDER_PREFERENCES,
+  createReminderPreferencesRepository,
+  type ReminderPreferences,
+} from '@/database/repositories/reminder-preferences';
+import { createTransactionRepository } from '@/database/repositories/transactions';
+import { useTheme } from '@/hooks/use-theme';
+import { syncEmiReminders } from '@/services/emi-reminders';
+import { syncShortfallAlertsFromData } from '@/services/shortfall-reminders';
+import {
+  notificationService,
+  type NotificationPermissionState,
+} from '@/services/notifications';
 
 type SettingRowProps = {
   title: string;
@@ -61,45 +73,136 @@ function SettingRow({ title, subtitle, value, onPress, trailing }: SettingRowPro
   );
 }
 
-const permissionStatusLabel: Record<NotificationSupportStatus, string> = {
+const permissionStatusLabel: Record<NotificationPermissionState, string> = {
   granted: 'Allowed',
   denied: 'Denied',
   undetermined: 'Not asked',
   unsupported: 'Mobile only',
 };
 
+const leadDayLabels: Record<number, string> = {
+  3: '3 days before',
+  1: '1 day before',
+  0: 'Due day',
+};
+
+function formatReminderHour(hour: number): string {
+  const period = hour >= 12 ? 'PM' : 'AM';
+  const displayHour = hour % 12 === 0 ? 12 : hour % 12;
+  return `${displayHour}:00 ${period}`;
+}
+
 export default function SettingsScreen() {
   const theme = useTheme();
+  const client = useDatabase();
+  const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
+  const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
+
   const [privacyMode, setPrivacyMode] = useState(false);
   const [appLock, setAppLock] = useState(false);
   const [biometrics, setBiometrics] = useState(true);
-  const [notifications, setNotifications] = useState(true);
-  const [notificationStatus, setNotificationStatus] = useState<NotificationSupportStatus | null>(null);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
+  const [isSavingPrefs, setIsSavingPrefs] = useState(false);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
+  const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState | null>(null);
   const [notificationFeedback, setNotificationFeedback] = useState<string | null>(null);
   const [isTestingNotification, setIsTestingNotification] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void checkLocalNotificationSupport()
-        .then((result) => {
+      void Promise.all([
+        notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
+        preferencesRepository.get(),
+      ])
+        .then(([status, prefs]) => {
           if (!active) return;
-          setNotificationStatus(result.permissionStatus);
+          setNotificationStatus(status);
+          setReminderPrefs(prefs);
+          setPrefsError(null);
         })
-        .catch(() => {
+        .catch((cause: unknown) => {
           if (!active) return;
-          setNotificationStatus('unsupported');
+          setPrefsError(
+            cause instanceof Error ? cause.message : 'Unable to load reminder preferences.',
+          );
         });
       return () => { active = false; };
-    }, []),
+    }, [preferencesRepository]),
   );
+
+  async function updateReminderPreferences(patch: Partial<ReminderPreferences>) {
+    if (isSavingPrefs) return;
+    setIsSavingPrefs(true);
+    setPrefsError(null);
+    try {
+      const saved = await preferencesRepository.save(patch);
+      setReminderPrefs(saved);
+
+      const shouldSyncEmi =
+        patch.emiRemindersEnabled !== undefined ||
+        patch.emiLeadDays !== undefined ||
+        patch.reminderHour !== undefined;
+      const shouldSyncShortfall =
+        patch.shortfallAlertsEnabled !== undefined ||
+        patch.reminderHour !== undefined;
+
+      if (shouldSyncEmi || shouldSyncShortfall) {
+        const [schedules, sources, payments, ledgerEntries] = await Promise.all([
+          emiRepository.list({ status: 'active' }),
+          sourceRepository.list(),
+          transactionRepository.listAllEmiPayments(),
+          shouldSyncShortfall ? transactionRepository.listLedgerEntries() : Promise.resolve([]),
+        ]);
+
+        if (shouldSyncEmi) {
+          await syncEmiReminders({
+            schedules,
+            sourceNameById: new Map(sources.map((source) => [source.id, source.name])),
+            paidOccurrences: payments,
+            enabled: saved.emiRemindersEnabled,
+            leadDays: saved.emiLeadDays,
+            reminderHour: saved.reminderHour,
+          });
+        }
+
+        if (shouldSyncShortfall) {
+          await syncShortfallAlertsFromData({
+            sources,
+            ledgerEntries,
+            schedules,
+            paidOccurrences: payments,
+            enabled: saved.shortfallAlertsEnabled,
+            reminderHour: saved.reminderHour,
+          });
+        }
+      }
+    } catch (cause: unknown) {
+      setPrefsError(
+        cause instanceof Error ? cause.message : 'Unable to save reminder preferences.',
+      );
+    } finally {
+      setIsSavingPrefs(false);
+    }
+  }
+
+  function handleToggleLeadDay(day: number) {
+    if (!reminderPrefs.emiRemindersEnabled || isSavingPrefs) return;
+    const exists = reminderPrefs.emiLeadDays.includes(day);
+    const nextLeadDays = exists
+      ? reminderPrefs.emiLeadDays.filter((item) => item !== day)
+      : [...reminderPrefs.emiLeadDays, day];
+    void updateReminderPreferences({ emiLeadDays: nextLeadDays });
+  }
 
   async function handleTestNotification() {
     if (isTestingNotification) return;
     setIsTestingNotification(true);
     setNotificationFeedback(null);
     try {
-      const result = await sendTestLocalNotification();
+      const result = await notificationService.sendTestNotification();
       setNotificationStatus(result.permissionStatus);
       setNotificationFeedback(result.message);
     } catch (cause: unknown) {
@@ -193,14 +296,111 @@ export default function SettingsScreen() {
                 subtitle="Remind before EMIs are due"
                 trailing={
                   <Switch
-                    value={notifications}
-                    onValueChange={setNotifications}
+                    value={reminderPrefs.emiRemindersEnabled}
+                    onValueChange={(value) => {
+                      void updateReminderPreferences({ emiRemindersEnabled: value });
+                    }}
+                    disabled={isSavingPrefs}
                     trackColor={{ false: theme.border, true: theme.primary }}
                     thumbColor={theme.surface}
                     accessibilityLabel="Payment reminders"
                   />
                 }
               />
+
+              <View style={[styles.prefBlock, { borderTopColor: theme.border }]}>
+                <ThemedText type="smallBold">Reminder timing</ThemedText>
+                <View style={styles.chipRow}>
+                  {ALLOWED_EMI_LEAD_DAYS.map((day) => {
+                    const selected = reminderPrefs.emiLeadDays.includes(day);
+                    return (
+                      <Pressable
+                        key={day}
+                        onPress={() => handleToggleLeadDay(day)}
+                        disabled={!reminderPrefs.emiRemindersEnabled || isSavingPrefs}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{
+                          checked: selected,
+                          disabled: !reminderPrefs.emiRemindersEnabled || isSavingPrefs,
+                        }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? theme.primary : theme.backgroundElement,
+                            borderColor: selected ? theme.primary : theme.border,
+                            opacity: !reminderPrefs.emiRemindersEnabled ? 0.5 : 1,
+                          },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <ThemedText
+                          type="small"
+                          themeColor={selected ? 'primaryForeground' : 'text'}
+                        >
+                          {leadDayLabels[day] ?? `${day}d before`}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={[styles.prefBlock, { borderTopColor: theme.border }]}>
+                <ThemedText type="smallBold">Preferred time</ThemedText>
+                <View style={styles.chipRow}>
+                  {ALLOWED_REMINDER_HOURS.map((hour) => {
+                    const selected = reminderPrefs.reminderHour === hour;
+                    return (
+                      <Pressable
+                        key={hour}
+                        onPress={() => {
+                          void updateReminderPreferences({ reminderHour: hour });
+                        }}
+                        disabled={!reminderPrefs.emiRemindersEnabled || isSavingPrefs}
+                        accessibilityRole="radio"
+                        accessibilityState={{
+                          selected,
+                          disabled: !reminderPrefs.emiRemindersEnabled || isSavingPrefs,
+                        }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? theme.primary : theme.backgroundElement,
+                            borderColor: selected ? theme.primary : theme.border,
+                            opacity: !reminderPrefs.emiRemindersEnabled ? 0.5 : 1,
+                          },
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <ThemedText
+                          type="small"
+                          themeColor={selected ? 'primaryForeground' : 'text'}
+                        >
+                          {formatReminderHour(hour)}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <SettingRow
+                title="Shortfall alerts"
+                subtitle="Warn when tracked funds may not cover upcoming EMIs"
+                trailing={
+                  <Switch
+                    value={reminderPrefs.shortfallAlertsEnabled}
+                    onValueChange={(value) => {
+                      void updateReminderPreferences({ shortfallAlertsEnabled: value });
+                    }}
+                    disabled={isSavingPrefs}
+                    trackColor={{ false: theme.border, true: theme.primary }}
+                    thumbColor={theme.surface}
+                    accessibilityLabel="Shortfall alerts"
+                  />
+                }
+              />
+
               <SettingRow
                 title="Test local notification"
                 subtitle="Verify device permission and 2-second alert"
@@ -213,6 +413,16 @@ export default function SettingsScreen() {
                 }
                 onPress={isTestingNotification ? undefined : () => { void handleTestNotification(); }}
               />
+              {prefsError && (
+                <ThemedText
+                  type="small"
+                  themeColor="destructive"
+                  style={styles.feedbackText}
+                  accessibilityRole="alert"
+                >
+                  {prefsError}
+                </ThemedText>
+              )}
               {notificationFeedback && (
                 <ThemedText
                   type="small"
@@ -229,6 +439,9 @@ export default function SettingsScreen() {
                   {notificationFeedback}
                 </ThemedText>
               )}
+              <ThemedText type="small" themeColor="textSecondary" style={styles.caveatText}>
+                Local reminders depend on device permission and OS scheduling, and cannot observe bank activity or unrecorded deductions.
+              </ThemedText>
             </Card>
           </View>
 
@@ -271,6 +484,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three, padding: Spacing.three, minHeight: 56 },
   rowText: { flex: 1, gap: Spacing.half },
   rowTrailing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  feedbackText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
+  prefBlock: { padding: Spacing.three, gap: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  chip: { paddingVertical: Spacing.one, paddingHorizontal: Spacing.three, borderRadius: Radii.pill, borderWidth: 1 },
+  feedbackText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
+  caveatText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
   pressed: { opacity: 0.72 },
 });

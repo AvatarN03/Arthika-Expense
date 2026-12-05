@@ -27,7 +27,7 @@ import { ThemedText } from "../themed-text";
 type EditEmiProps = {
   schedule: EmiSchedule;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (updated: EmiSchedule | null) => void;
 };
 
 export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
@@ -87,9 +87,9 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
     setIsSaving(true);
     setError(null);
     try {
-      await repository.updateDetails(schedule.id, update);
+      const updated = await repository.updateDetails(schedule.id, update);
       setSaved(true);
-      onSaved();
+      onSaved(updated);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save changes.");
     } finally {

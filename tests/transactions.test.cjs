@@ -438,7 +438,7 @@ test("version one upgrades to transactions without changing existing sources", a
           db.getFirstAsync("PRAGMA user_version"),
         )
       ).user_version,
-      7,
+      8,
     );
     assert.deepEqual(await sources.getById(source.id), source);
     assert.deepEqual(await createTransactionRepository(client).list(), []);
