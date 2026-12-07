@@ -35,6 +35,8 @@ export function parseMajorToMinor(input: string): number {
   return negative && minor !== 0 ? -minor : minor;
 }
 
+export const MASKED_AMOUNT = '••••••';
+
 export function formatMinor(minor: number, currencyCode: string): string {
   if (!Number.isSafeInteger(minor)) {
     throw new Error('Amount must be a safe integer in minor units.');
@@ -50,4 +52,42 @@ export function formatMinor(minor: number, currencyCode: string): string {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(minor / MINOR_UNITS_PER_MAJOR);
+}
+
+/**
+ * Format minor units for display, returning a consistent mask when privacy
+ * mode is active so hidden values never reach rendered UI text.
+ */
+export function formatDisplayMinor(
+  minor: number,
+  currencyCode: string,
+  masked = false,
+): string {
+  if (!Number.isSafeInteger(minor)) {
+    throw new Error('Amount must be a safe integer in minor units.');
+  }
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new Error('Currency code must be three uppercase letters.');
+  }
+  if (masked) {
+    return MASKED_AMOUNT;
+  }
+  return formatMinor(minor, currencyCode);
+}
+
+/**
+ * Format signed minor units (e.g. debit/credit or +/- prefixes), omitting
+ * the sign when masked so direction-plus-value cues stay hidden consistently.
+ */
+export function formatSignedDisplayMinor(
+  minor: number,
+  currencyCode: string,
+  sign = '',
+  masked = false,
+): string {
+  const formatted = formatDisplayMinor(minor, currencyCode, masked);
+  if (masked || sign === '') {
+    return formatted;
+  }
+  return `${sign}${formatted}`;
 }

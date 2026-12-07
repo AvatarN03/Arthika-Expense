@@ -61,6 +61,11 @@ The app foundation and database infrastructure are implemented.
 - Home upcoming commitments & available-after-commitments metrics (approved 30-day rolling horizon)
 - Per-source EMI shortfall calculation (`calculateSourceShortfalls`) and shortfall warnings on Home (30-day horizon) and EMIs (90-day horizon)
 - Local notification service (`expo-notifications` SDK 58), EMI payment reminders (3d, 1d, due day) with lifecycle cancel/reschedule, persisted reminder preferences in Settings, and optional 30-day shortfall alert triggers
+- Global Privacy Mode state (`PrivacyProvider` / `usePrivacy()`), Home header eye toggle, Settings switch, persisted preference in `app_settings`, and consistent `••••••` amount masking across screens and sheets
+- Hardware-backed 4-/6-digit PIN app lock (`expo-secure-store` + `expo-crypto` salted SHA-256), setup/change/disable flows in Settings, and root lock gate in `_layout.tsx`
+- Optional biometric unlock (`expo-local-authentication`) where supported and enrolled, with automatic PIN fallback
+- Configurable auto-lock timeout (`Immediately`, `30 seconds`, `1 minute`, `5 minutes`), `AppState` background/resume re-locking, background privacy shield, and manual **Lock now** in Settings
+- Lock-screen notification amount redaction for EMI and shortfall alerts whenever Privacy Mode or App Lock is active
 - Database-backed Sources screen for listing, creating, and archiving sources
 - Database-backed Home screen with live balances and recent activity
 - Database-backed Activity screen with basic type filters
@@ -69,11 +74,9 @@ The app foundation and database infrastructure are implemented.
 
 ### In progress or not yet implemented
 
-- Privacy masking
-- PIN/biometric app lock
 - Backup and restore
 
-Sources, Home, Activity, EMIs, and reminder preferences in Settings now read and write the local database: Add Expense, Transfer, reconciliation, EMI payments, and reminder settings persist locally. Privacy, app lock, and backup/restore in Settings still contain placeholder UI.
+Sources, Home, Activity, EMIs, privacy mode, PIN/biometric app lock, auto-lock timing, notification redaction, and reminder preferences in Settings now read and write local/secure storage: Add Expense, Transfer, reconciliation, EMI payments, privacy mode, PIN/biometric app lock, and reminder settings persist locally. Backup and restore in Settings still contains placeholder UI.
 
 For the detailed product scope, see [PRD](docs/PRD.md) and [functional requirements](docs/FEATURES.md). For implementation status, see [progress](docs/PROGRESS.md) and [roadmap](docs/ROADMAP.md).
 

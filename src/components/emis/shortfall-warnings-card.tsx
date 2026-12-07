@@ -3,9 +3,9 @@ import { StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
 import { Spacing } from '@/constants/theme';
+import { usePrivacy } from '@/contexts/privacy-context';
 import type { SourceShortfall } from '@/domain/emi-commitments';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMinor } from '@/lib/money';
 
 type ShortfallWarningsCardProps = {
   shortfalls: readonly SourceShortfall[];
@@ -25,6 +25,7 @@ export function ShortfallWarningsCard({
   horizonEndDateLabel,
 }: ShortfallWarningsCardProps) {
   const theme = useTheme();
+  const { formatAmount } = usePrivacy();
 
   if (shortfalls.length === 0) {
     return null;
@@ -67,12 +68,12 @@ export function ShortfallWarningsCard({
               <View style={styles.rowDetails}>
                 <ThemedText type="smallBold">{sourceName}</ThemedText>
                 <ThemedText type="small" themeColor="textSecondary">
-                  Tracked {formatMinor(shortfall.trackedMinor, shortfall.currencyCode)} · {emiLabel}{' '}
-                  ({formatMinor(shortfall.committedMinor, shortfall.currencyCode)})
+                  Tracked {formatAmount(shortfall.trackedMinor, shortfall.currencyCode)} · {emiLabel}{' '}
+                  ({formatAmount(shortfall.committedMinor, shortfall.currencyCode)})
                 </ThemedText>
               </View>
               <ThemedText type="smallBold" themeColor="warning">
-                Shortfall {formatMinor(shortfall.shortfallMinor, shortfall.currencyCode)}
+                Shortfall {formatAmount(shortfall.shortfallMinor, shortfall.currencyCode)}
               </ThemedText>
             </View>
           );

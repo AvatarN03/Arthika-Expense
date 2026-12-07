@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallback, useMemo, useState } from 'react';
@@ -14,7 +15,9 @@ import { AmountDisplay } from '@/components/ui/amount-display';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
-import { Spacing } from '@/constants/theme';
+import { Radii, Spacing } from '@/constants/theme';
+import { useAppLock } from '@/contexts/app-lock-context';
+import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import { createEmiScheduleRepository, type EmiSchedule } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
@@ -35,9 +38,9 @@ import {
   emiOccurrenceKey,
 } from '@/domain/emi-commitments';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useTheme } from '@/hooks/use-theme';
 import { formatMinor } from '@/lib/money';
-import { syncEmiReminders } from '@/services/emi-reminders';
-import { syncShortfallAlertsFromData } from '@/services/shortfall-reminders';
+import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
 function formatActivityDate(occurredAt: string): string {
   const date = new Date(occurredAt);
@@ -69,6 +72,10 @@ export default function HomeScreen() {
   const [isTransferVisible, setTransferVisible] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const scheme = useColorScheme();
+  const theme = useTheme();
+  const { hasPin } = useAppLock();
+  const { isPrivacyEnabled, togglePrivacy, formatAmount, formatSignedAmount } = usePrivacy();
+  const redactReminderAmounts = isPrivacyEnabled || hasPin;
   const { width, fontScale } = useWindowDimensions();
   const stackSummaries = width < 360 || fontScale > 1.2;
 
@@ -88,21 +95,13 @@ export default function HomeScreen() {
       setActiveSchedules(schedules);
       setEmiPayments(payments);
       setLoadError(null);
-      void syncEmiReminders({
+      void syncAllRemindersFromData({
         schedules,
-        sourceNameById: new Map(sourceList.map((source) => [source.id, source.name])),
-        paidOccurrences: payments,
-        enabled: prefs.emiRemindersEnabled,
-        leadDays: prefs.emiLeadDays,
-        reminderHour: prefs.reminderHour,
-      }).catch(() => {});
-      void syncShortfallAlertsFromData({
         sources: sourceList,
         ledgerEntries: entries,
-        schedules,
         paidOccurrences: payments,
-        enabled: prefs.shortfallAlertsEnabled,
-        reminderHour: prefs.reminderHour,
+        preferences: prefs,
+        redactAmounts: redactReminderAmounts,
       }).catch(() => {});
     }).catch((cause: unknown) => {
       if (isCancelled?.()) return;
@@ -110,7 +109,7 @@ export default function HomeScreen() {
     }).finally(() => {
       if (!isCancelled?.()) setIsLoading(false);
     });
-  }, [sourceRepository, transactionRepository, emiRepository, preferencesRepository]);
+  }, [sourceRepository, transactionRepository, emiRepository, preferencesRepository, redactReminderAmounts]);
 
   useFocusEffect(
     useCallback(() => {
@@ -184,18 +183,49 @@ export default function HomeScreen() {
     <ThemedView style={styles.screen}>
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
         <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.header}>
-            <Image
-              source={scheme === 'dark'
-                ? require('@/assets/images/arthika-logo-horizontal-reversed.png')
-                : require('@/assets/images/arthika-logo-horizontal-color.png')}
-              contentFit="contain"
-              style={styles.logo}
-              accessibilityLabel="ARTHIKA"
-            />
-            <ThemedText type="small" themeColor="textSecondary">
-              {isLoading ? 'Refreshing…' : 'Overview'}
-            </ThemedText>
+          <View style={styles.headerRow}>
+            <View style={styles.header}>
+              <Image
+                source={scheme === 'dark'
+                  ? require('@/assets/images/arthika-logo-horizontal-reversed.png')
+                  : require('@/assets/images/arthika-logo-horizontal-color.png')}
+                contentFit="contain"
+                style={styles.logo}
+                accessibilityLabel="ARTHIKA"
+              />
+              <ThemedText type="small" themeColor="textSecondary">
+                {isLoading ? 'Refreshing…' : 'Overview'}
+              </ThemedText>
+            </View>
+            <Pressable
+              onPress={togglePrivacy}
+              accessibilityRole="button"
+              accessibilityLabel={isPrivacyEnabled ? 'Show amounts' : 'Hide amounts'}
+              accessibilityHint="Toggles masking for balances and transaction amounts"
+              accessibilityState={{ selected: isPrivacyEnabled }}
+              style={({ pressed }) => [
+                styles.privacyButton,
+                {
+                  backgroundColor: isPrivacyEnabled ? theme.backgroundSelected : theme.surface,
+                  borderColor: isPrivacyEnabled ? theme.primary : theme.border,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <SymbolView
+                name={{
+                  ios: isPrivacyEnabled ? 'eye.slash' : 'eye',
+                  android: isPrivacyEnabled ? 'visibility_off' : 'visibility',
+                  web: isPrivacyEnabled ? 'visibility_off' : 'visibility',
+                }}
+                size={20}
+                tintColor={isPrivacyEnabled ? theme.primary : theme.textSecondary}
+                fallback={
+                  <ThemedText type="smallBold" themeColor={isPrivacyEnabled ? 'primary' : 'textSecondary'}>
+                    {isPrivacyEnabled ? 'Show' : 'Hide'}
+                  </ThemedText>
+                }
+              />
+            </Pressable>
           </View>
 
           <View style={styles.greeting}>
@@ -316,12 +346,14 @@ export default function HomeScreen() {
                             </ThemedText>
                             {sourceShortfall && (
                               <ThemedText type="small" themeColor="warning">
-                                {`Shortfall ${formatMinor(sourceShortfall.shortfallMinor, sourceShortfall.currencyCode)} (${formatMinor(sourceShortfall.committedMinor, sourceShortfall.currencyCode)} EMI in ${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
+                                {`Shortfall ${formatAmount(sourceShortfall.shortfallMinor, sourceShortfall.currencyCode)} (${formatAmount(sourceShortfall.committedMinor, sourceShortfall.currencyCode)} EMI in ${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
                               </ThemedText>
                             )}
                           </View>
-                          <ThemedText type="smallBold">
-                            {formatMinor(balanceMinor, source.currencyCode)}
+                          <ThemedText
+                            type="smallBold"
+                            accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                            {formatAmount(balanceMinor, source.currencyCode)}
                           </ThemedText>
                         </View>
                       );
@@ -353,8 +385,14 @@ export default function HomeScreen() {
                             {formatActivityDate(activity.occurredAt)} · {activity.type}
                           </ThemedText>
                         </View>
-                        <ThemedText type="smallBold">
-                          {activity.direction === 'debit' ? '−' : '+'}{formatMinor(activity.amountMinor, sources.find((s) => s.id === activity.sourceId)?.currencyCode ?? 'INR')}
+                        <ThemedText
+                          type="smallBold"
+                          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                          {formatSignedAmount(
+                            activity.amountMinor,
+                            sources.find((s) => s.id === activity.sourceId)?.currencyCode ?? 'INR',
+                            activity.direction === 'debit' ? '−' : '+',
+                          )}
                         </ThemedText>
                       </Pressable>
                     ))}
@@ -392,7 +430,23 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+  },
   header: { alignItems: 'flex-start', gap: Spacing.two },
+  privacyButton: {
+    minWidth: 44,
+    minHeight: 44,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { opacity: 0.72 },
   logo: { width: 156, height: 40 },
   greeting: { gap: Spacing.one },
   messageCard: { gap: Spacing.three, alignItems: 'flex-start' },

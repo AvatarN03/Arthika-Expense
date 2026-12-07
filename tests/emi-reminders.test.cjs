@@ -445,3 +445,39 @@ test('syncEmiReminders respects custom leadDays/reminderHour and cancels all emi
   assert.equal(scheduled.size, 1);
   assert.equal(scheduled.has('shortfall:src-1'), true);
 });
+
+test('planEmiReminders and syncEmiReminders redact amounts when redactAmounts is true', async () => {
+  const { service, scheduled } = createMemoryNotificationService();
+  const now = new Date(2026, 11, 5, 8, 0, 0, 0);
+
+  await syncEmiReminders({
+    schedules: [
+      makeSchedule({
+        id: 'emi-redacted',
+        name: 'Laptop EMI',
+        startDate: '2026-12-08',
+        totalOccurrences: 1,
+        amountMinor: 1250000,
+      }),
+    ],
+    sourceNameById: new Map([['src-1', 'HDFC Savings']]),
+    now,
+    horizonDays: 30,
+    redactAmounts: true,
+    service,
+  });
+
+  const dueToday = scheduled.get('emi:emi-redacted:1:d0');
+  const dueTomorrow = scheduled.get('emi:emi-redacted:1:d1');
+  const dueIn3 = scheduled.get('emi:emi-redacted:1:d3');
+
+  assert.equal(dueToday.title, 'EMI due today: Laptop EMI');
+  assert.equal(dueToday.body, 'Due today. Open ARTHIKA to view amount.');
+  assert.equal(dueTomorrow.body, 'Due tomorrow (2026-12-08). Open ARTHIKA to view amount.');
+  assert.equal(dueIn3.body, 'Due on 2026-12-08. Open ARTHIKA to view amount.');
+
+  for (const item of [dueToday, dueTomorrow, dueIn3]) {
+    assert.equal(/12,?500|₹|INR|HDFC/.test(item.body), false);
+    assert.equal(JSON.stringify(item.data).includes('1250000'), false);
+  }
+});

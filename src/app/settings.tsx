@@ -9,11 +9,19 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PinSetupModal, type PinFlowMode } from '@/components/security/pin-setup-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Radii, Spacing } from '@/constants/theme';
+import { useAppLock } from '@/contexts/app-lock-context';
+import { usePrivacy } from '@/contexts/privacy-context';
+import {
+  AUTO_LOCK_LABELS,
+  AUTO_LOCK_POLICIES,
+  type AutoLockPolicy,
+} from '@/domain/app-lock';
 import { useDatabase } from '@/database/database-provider';
 import { createEmiScheduleRepository } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository } from '@/database/repositories/money-sources';
@@ -26,8 +34,7 @@ import {
 } from '@/database/repositories/reminder-preferences';
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import { useTheme } from '@/hooks/use-theme';
-import { syncEmiReminders } from '@/services/emi-reminders';
-import { syncShortfallAlertsFromData } from '@/services/shortfall-reminders';
+import { syncAllRemindersFromData } from '@/services/reminder-sync';
 import {
   notificationService,
   type NotificationPermissionState,
@@ -100,9 +107,27 @@ export default function SettingsScreen() {
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
 
-  const [privacyMode, setPrivacyMode] = useState(false);
-  const [appLock, setAppLock] = useState(false);
-  const [biometrics, setBiometrics] = useState(true);
+  const { isPrivacyEnabled, privacyError, setPrivacyEnabled } = usePrivacy();
+  const {
+    isSupported: isAppLockSupported,
+    hasPin,
+    pinLength,
+    biometricsEnabled,
+    biometricStatus,
+    autoLockPolicy,
+    setupPin,
+    verifyPin,
+    changePin,
+    disablePin,
+    setBiometricsEnabled,
+    setAutoLockPolicy,
+    lockNow,
+    refreshBiometricStatus,
+  } = useAppLock();
+  const [pinFlowMode, setPinFlowMode] = useState<PinFlowMode | null>(null);
+  const [isUpdatingBiometrics, setIsUpdatingBiometrics] = useState(false);
+  const [isUpdatingAutoLock, setIsUpdatingAutoLock] = useState(false);
+  const [securityFeedback, setSecurityFeedback] = useState<string | null>(null);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState<string | null>(null);
@@ -116,6 +141,7 @@ export default function SettingsScreen() {
       void Promise.all([
         notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
         preferencesRepository.get(),
+        refreshBiometricStatus().catch(() => {}),
       ])
         .then(([status, prefs]) => {
           if (!active) return;
@@ -130,8 +156,66 @@ export default function SettingsScreen() {
           );
         });
       return () => { active = false; };
-    }, [preferencesRepository]),
+    }, [preferencesRepository, refreshBiometricStatus]),
   );
+
+  const syncRemindersWithPrivacy = useCallback(
+    async (prefs: ReminderPreferences, redactAmounts: boolean) => {
+      const [schedules, sources, payments, ledgerEntries] = await Promise.all([
+        emiRepository.list({ status: 'active' }),
+        sourceRepository.list(),
+        transactionRepository.listAllEmiPayments(),
+        prefs.shortfallAlertsEnabled ? transactionRepository.listLedgerEntries() : Promise.resolve([]),
+      ]);
+      await syncAllRemindersFromData({
+        schedules,
+        sources,
+        ledgerEntries,
+        paidOccurrences: payments,
+        preferences: prefs,
+        redactAmounts,
+      });
+    },
+    [emiRepository, sourceRepository, transactionRepository],
+  );
+
+  async function handleTogglePrivacyMode(nextValue: boolean) {
+    setPrivacyEnabled(nextValue);
+    void syncRemindersWithPrivacy(reminderPrefs, nextValue || hasPin).catch(() => {});
+  }
+
+  async function handleSelectAutoLock(policy: AutoLockPolicy) {
+    if (!isAppLockSupported || !hasPin || isUpdatingAutoLock) return;
+    setIsUpdatingAutoLock(true);
+    setSecurityFeedback(null);
+    try {
+      await setAutoLockPolicy(policy);
+    } catch (cause) {
+      setSecurityFeedback(
+        cause instanceof Error ? cause.message : 'Unable to save auto-lock timeout.',
+      );
+    } finally {
+      setIsUpdatingAutoLock(false);
+    }
+  }
+
+  async function handleToggleBiometrics(nextValue: boolean) {
+    if (isUpdatingBiometrics) return;
+    setIsUpdatingBiometrics(true);
+    setSecurityFeedback(null);
+    try {
+      const result = await setBiometricsEnabled(nextValue);
+      if (!result.ok && result.message) {
+        setSecurityFeedback(result.message);
+      }
+    } catch (cause) {
+      setSecurityFeedback(
+        cause instanceof Error ? cause.message : 'Unable to update biometric unlock.',
+      );
+    } finally {
+      setIsUpdatingBiometrics(false);
+    }
+  }
 
   async function updateReminderPreferences(patch: Partial<ReminderPreferences>) {
     if (isSavingPrefs) return;
@@ -141,43 +225,14 @@ export default function SettingsScreen() {
       const saved = await preferencesRepository.save(patch);
       setReminderPrefs(saved);
 
-      const shouldSyncEmi =
+      const shouldSync =
         patch.emiRemindersEnabled !== undefined ||
         patch.emiLeadDays !== undefined ||
-        patch.reminderHour !== undefined;
-      const shouldSyncShortfall =
         patch.shortfallAlertsEnabled !== undefined ||
         patch.reminderHour !== undefined;
 
-      if (shouldSyncEmi || shouldSyncShortfall) {
-        const [schedules, sources, payments, ledgerEntries] = await Promise.all([
-          emiRepository.list({ status: 'active' }),
-          sourceRepository.list(),
-          transactionRepository.listAllEmiPayments(),
-          shouldSyncShortfall ? transactionRepository.listLedgerEntries() : Promise.resolve([]),
-        ]);
-
-        if (shouldSyncEmi) {
-          await syncEmiReminders({
-            schedules,
-            sourceNameById: new Map(sources.map((source) => [source.id, source.name])),
-            paidOccurrences: payments,
-            enabled: saved.emiRemindersEnabled,
-            leadDays: saved.emiLeadDays,
-            reminderHour: saved.reminderHour,
-          });
-        }
-
-        if (shouldSyncShortfall) {
-          await syncShortfallAlertsFromData({
-            sources,
-            ledgerEntries,
-            schedules,
-            paidOccurrences: payments,
-            enabled: saved.shortfallAlertsEnabled,
-            reminderHour: saved.reminderHour,
-          });
-        }
+      if (shouldSync) {
+        await syncRemindersWithPrivacy(saved, isPrivacyEnabled || hasPin);
       }
     } catch (cause: unknown) {
       setPrefsError(
@@ -230,17 +285,32 @@ export default function SettingsScreen() {
             <Card style={styles.group}>
               <SettingRow
                 title="Privacy mode"
-                subtitle="Mask amounts on screen"
+                subtitle="Mask amounts on screen and in notifications"
                 trailing={
                   <Switch
-                    value={privacyMode}
-                    onValueChange={setPrivacyMode}
+                    value={isPrivacyEnabled}
+                    onValueChange={(value) => {
+                      void handleTogglePrivacyMode(value);
+                    }}
                     trackColor={{ false: theme.border, true: theme.primary }}
                     thumbColor={theme.surface}
                     accessibilityLabel="Privacy mode"
                   />
                 }
               />
+              {privacyError && (
+                <ThemedText
+                  type="small"
+                  themeColor="destructive"
+                  style={styles.feedbackText}
+                  accessibilityRole="alert"
+                >
+                  {privacyError}
+                </ThemedText>
+              )}
+              <ThemedText type="small" themeColor="textSecondary" style={styles.caveatText}>
+                Privacy mode hides amounts on screen (not encryption). Reminder notifications also hide amounts whenever Privacy mode or App lock is enabled.
+              </ThemedText>
             </Card>
           </View>
 
@@ -249,11 +319,21 @@ export default function SettingsScreen() {
             <Card style={styles.group}>
               <SettingRow
                 title="App lock"
-                subtitle="Require authentication to open"
+                subtitle={
+                  !isAppLockSupported
+                    ? 'Requires mobile keystore (unavailable on web)'
+                    : hasPin
+                      ? `Protected with a ${pinLength}-digit PIN`
+                      : 'Require a 4- or 6-digit PIN to open'
+                }
                 trailing={
                   <Switch
-                    value={appLock}
-                    onValueChange={setAppLock}
+                    value={hasPin}
+                    onValueChange={(nextValue) => {
+                      if (!isAppLockSupported) return;
+                      setPinFlowMode(nextValue ? 'setup' : 'disable');
+                    }}
+                    disabled={!isAppLockSupported}
                     trackColor={{ false: theme.border, true: theme.primary }}
                     thumbColor={theme.surface}
                     accessibilityLabel="App lock"
@@ -262,29 +342,96 @@ export default function SettingsScreen() {
               />
               <SettingRow
                 title="Biometrics"
-                subtitle="Use fingerprint or face unlock"
+                subtitle={
+                  !isAppLockSupported
+                    ? 'Requires mobile device'
+                    : !hasPin
+                      ? 'Enable app lock first'
+                      : !biometricStatus.available
+                        ? biometricStatus.label
+                        : `${biometricStatus.label} with PIN fallback`
+                }
                 trailing={
                   <Switch
-                    value={biometrics}
-                    onValueChange={setBiometrics}
+                    value={biometricsEnabled && biometricStatus.available}
+                    onValueChange={(value) => {
+                      void handleToggleBiometrics(value);
+                    }}
                     trackColor={{ false: theme.border, true: theme.primary }}
                     thumbColor={theme.surface}
                     accessibilityLabel="Biometrics"
-                    disabled={!appLock}
+                    disabled={
+                      !isAppLockSupported ||
+                      !hasPin ||
+                      !biometricStatus.available ||
+                      isUpdatingBiometrics
+                    }
                   />
                 }
               />
-              <SettingRow
-                title="Auto-lock"
-                subtitle="Lock after inactivity"
-                value="5 minutes"
-                onPress={() => {}}
-              />
+              <View style={[styles.prefBlock, { borderTopColor: theme.border }]}>
+                <ThemedText type="smallBold">Auto-lock</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {hasPin
+                    ? `Locks ${AUTO_LOCK_LABELS[autoLockPolicy].toLowerCase()} when backgrounded`
+                    : 'Enable app lock to choose a timeout'}
+                </ThemedText>
+                <View style={styles.chipRow}>
+                  {AUTO_LOCK_POLICIES.map((policy) => {
+                    const selected = hasPin && autoLockPolicy === policy;
+                    const disabled = !isAppLockSupported || !hasPin || isUpdatingAutoLock;
+                    return (
+                      <Pressable
+                        key={policy}
+                        onPress={() => {
+                          void handleSelectAutoLock(policy);
+                        }}
+                        disabled={disabled}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected, disabled }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? theme.primary : theme.backgroundElement,
+                            borderColor: selected ? theme.primary : theme.border,
+                            opacity: disabled ? 0.5 : 1,
+                          },
+                          pressed && !disabled && styles.pressed,
+                        ]}
+                      >
+                        <ThemedText
+                          type="small"
+                          themeColor={selected ? 'primaryForeground' : 'text'}
+                        >
+                          {AUTO_LOCK_LABELS[policy]}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
               <SettingRow
                 title="Change PIN"
-                subtitle="Update your app PIN"
-                onPress={() => {}}
+                subtitle={hasPin ? 'Update your app PIN' : 'Enable app lock first'}
+                onPress={isAppLockSupported && hasPin ? () => setPinFlowMode('change') : undefined}
               />
+              {hasPin && (
+                <SettingRow
+                  title="Lock now"
+                  subtitle="Require PIN or biometrics immediately"
+                  onPress={lockNow}
+                />
+              )}
+              {securityFeedback && (
+                <ThemedText
+                  type="small"
+                  themeColor="warning"
+                  style={styles.feedbackText}
+                  accessibilityRole="alert"
+                >
+                  {securityFeedback}
+                </ThemedText>
+              )}
             </Card>
           </View>
 
@@ -471,6 +618,25 @@ export default function SettingsScreen() {
           </View>
         </ScrollView>
       </SafeAreaView>
+      {pinFlowMode !== null && (
+        <PinSetupModal
+          key={pinFlowMode}
+          visible
+          mode={pinFlowMode}
+          existingPinLength={pinLength}
+          onClose={() => setPinFlowMode(null)}
+          onSetupPin={async (pin) => {
+            await setupPin(pin);
+            void syncRemindersWithPrivacy(reminderPrefs, true).catch(() => {});
+          }}
+          onVerifyCurrentPin={verifyPin}
+          onChangePin={changePin}
+          onDisablePin={async (pin) => {
+            await disablePin(pin);
+            void syncRemindersWithPrivacy(reminderPrefs, isPrivacyEnabled).catch(() => {});
+          }}
+        />
+      )}
     </ThemedView>
   );
 }

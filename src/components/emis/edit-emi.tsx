@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Radii, Spacing } from "@/constants/theme";
+import { usePrivacy } from "@/contexts/privacy-context";
 import {
   createEmiScheduleRepository,
   type EmiSchedule,
@@ -20,7 +21,7 @@ import {
 } from "@/database/repositories/emi-schedules";
 import { useDatabase } from "@/database/database-provider";
 import { useTheme } from "@/hooks/use-theme";
-import { formatMinor, parseMajorToMinor } from "@/lib/money";
+import { parseMajorToMinor } from "@/lib/money";
 
 import { ThemedText } from "../themed-text";
 
@@ -32,6 +33,7 @@ type EditEmiProps = {
 
 export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const repository = createEmiScheduleRepository(client);
 
@@ -134,7 +136,11 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
             </View>
             <View style={styles.infoRow}>
               <ThemedText type="small" themeColor="textSecondary">Current amount</ThemedText>
-              <ThemedText type="smallBold">{formatMinor(schedule.amountMinor, schedule.currencyCode)}</ThemedText>
+              <ThemedText
+                type="smallBold"
+                accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}>
+                {formatAmount(schedule.amountMinor, schedule.currencyCode)}
+              </ThemedText>
             </View>
             <ThemedText type="small" themeColor="textSecondary">
               Frequency and start date cannot be changed.

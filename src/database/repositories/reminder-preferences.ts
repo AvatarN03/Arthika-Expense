@@ -1,4 +1,10 @@
 import type { DatabaseClient, DatabaseSession } from '../client';
+import {
+  type AppSettingRow,
+  normalizeBooleanSetting,
+  parseBooleanSetting,
+  upsertAppSetting,
+} from './app-settings';
 
 export const ALLOWED_EMI_LEAD_DAYS = [3, 1, 0] as const;
 export const ALLOWED_REMINDER_HOURS = [8, 9, 18, 20] as const;
@@ -21,18 +27,6 @@ const KEY_EMI_ENABLED = 'reminders.emi_enabled';
 const KEY_EMI_LEAD_DAYS = 'reminders.emi_lead_days';
 const KEY_REMINDER_HOUR = 'reminders.hour';
 const KEY_SHORTFALL_ENABLED = 'reminders.shortfall_enabled';
-
-type SettingRow = {
-  key: string;
-  value: string;
-};
-
-function normalizeBoolean(value: unknown, label: string): boolean {
-  if (typeof value !== 'boolean') {
-    throw new Error(`${label} must be a boolean.`);
-  }
-  return value;
-}
 
 function normalizeReminderHour(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 23) {
@@ -60,12 +54,6 @@ function normalizeLeadDays(value: unknown): number[] {
   return [...unique].sort((a, b) => b - a);
 }
 
-function parseBooleanRow(raw: string | undefined, fallback: boolean): boolean {
-  if (raw === '1') return true;
-  if (raw === '0') return false;
-  return fallback;
-}
-
 function parseHourRow(raw: string | undefined, fallback: number): number {
   if (raw === undefined) return fallback;
   const parsed = Number(raw);
@@ -86,13 +74,13 @@ function parseLeadDaysRow(raw: string | undefined, fallback: number[]): number[]
 }
 
 async function readPreferencesInSession(session: DatabaseSession): Promise<ReminderPreferences> {
-  const rows = await session.getAllAsync<SettingRow>(
+  const rows = await session.getAllAsync<AppSettingRow>(
     "SELECT key, value FROM app_settings WHERE key LIKE 'reminders.%'",
   );
   const map = new Map(rows.map((row) => [row.key, row.value]));
 
   return {
-    emiRemindersEnabled: parseBooleanRow(
+    emiRemindersEnabled: parseBooleanSetting(
       map.get(KEY_EMI_ENABLED),
       DEFAULT_REMINDER_PREFERENCES.emiRemindersEnabled,
     ),
@@ -104,27 +92,11 @@ async function readPreferencesInSession(session: DatabaseSession): Promise<Remin
       map.get(KEY_REMINDER_HOUR),
       DEFAULT_REMINDER_PREFERENCES.reminderHour,
     ),
-    shortfallAlertsEnabled: parseBooleanRow(
+    shortfallAlertsEnabled: parseBooleanSetting(
       map.get(KEY_SHORTFALL_ENABLED),
       DEFAULT_REMINDER_PREFERENCES.shortfallAlertsEnabled,
     ),
   };
-}
-
-async function upsertSetting(
-  session: DatabaseSession,
-  key: string,
-  value: string,
-  timestamp: string,
-): Promise<void> {
-  await session.runAsync(
-    `INSERT INTO app_settings (key, value, updated_at)
-     VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    key,
-    value,
-    timestamp,
-  );
 }
 
 /**
@@ -146,7 +118,7 @@ export function createReminderPreferencesRepository(client: DatabaseClient) {
         const next: ReminderPreferences = {
           emiRemindersEnabled:
             patch.emiRemindersEnabled !== undefined
-              ? normalizeBoolean(patch.emiRemindersEnabled, 'EMI reminders enabled')
+              ? normalizeBooleanSetting(patch.emiRemindersEnabled, 'EMI reminders enabled')
               : current.emiRemindersEnabled,
           emiLeadDays:
             patch.emiLeadDays !== undefined
@@ -158,30 +130,30 @@ export function createReminderPreferencesRepository(client: DatabaseClient) {
               : current.reminderHour,
           shortfallAlertsEnabled:
             patch.shortfallAlertsEnabled !== undefined
-              ? normalizeBoolean(patch.shortfallAlertsEnabled, 'Shortfall alerts enabled')
+              ? normalizeBooleanSetting(patch.shortfallAlertsEnabled, 'Shortfall alerts enabled')
               : current.shortfallAlertsEnabled,
         };
 
         const timestamp = new Date().toISOString();
-        await upsertSetting(
+        await upsertAppSetting(
           session,
           KEY_EMI_ENABLED,
           next.emiRemindersEnabled ? '1' : '0',
           timestamp,
         );
-        await upsertSetting(
+        await upsertAppSetting(
           session,
           KEY_EMI_LEAD_DAYS,
           JSON.stringify(next.emiLeadDays),
           timestamp,
         );
-        await upsertSetting(
+        await upsertAppSetting(
           session,
           KEY_REMINDER_HOUR,
           String(next.reminderHour),
           timestamp,
         );
-        await upsertSetting(
+        await upsertAppSetting(
           session,
           KEY_SHORTFALL_ENABLED,
           next.shortfallAlertsEnabled ? '1' : '0',

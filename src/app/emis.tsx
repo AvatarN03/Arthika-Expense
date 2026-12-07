@@ -23,6 +23,8 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { EditEmi } from "@/components/emis/edit-emi";
 import { ShortfallWarningsCard } from "@/components/emis/shortfall-warnings-card";
 import { Spacing, Radii } from "@/constants/theme";
+import { useAppLock } from "@/contexts/app-lock-context";
+import { usePrivacy } from "@/contexts/privacy-context";
 import { useDatabase } from "@/database/database-provider";
 import {
   createTransactionRepository,
@@ -68,9 +70,8 @@ import {
   cancelEmiOccurrenceReminders,
   cancelEmiScheduleReminders,
   rescheduleEmiSchedule,
-  syncEmiReminders,
 } from "@/services/emi-reminders";
-import { syncShortfallAlertsFromData } from "@/services/shortfall-reminders";
+import { syncAllRemindersFromData } from "@/services/reminder-sync";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -102,6 +103,9 @@ type OccurrenceRow = {
 
 export default function EmisScreen() {
   const theme = useTheme();
+  const { hasPin } = useAppLock();
+  const { isPrivacyEnabled } = usePrivacy();
+  const redactReminderAmounts = isPrivacyEnabled || hasPin;
   const client = useDatabase();
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
@@ -136,21 +140,13 @@ export default function EmisScreen() {
         setLedgerEntries(entries);
         setReminderPrefs(prefs);
         setLoadError(null);
-        void syncEmiReminders({
+        void syncAllRemindersFromData({
           schedules: emiList,
-          sourceNameById: new Map(sourceList.map((source) => [source.id, source.name])),
-          paidOccurrences: payments,
-          enabled: prefs.emiRemindersEnabled,
-          leadDays: prefs.emiLeadDays,
-          reminderHour: prefs.reminderHour,
-        }).catch(() => {});
-        void syncShortfallAlertsFromData({
           sources: sourceList,
           ledgerEntries: entries,
-          schedules: emiList,
           paidOccurrences: payments,
-          enabled: prefs.shortfallAlertsEnabled,
-          reminderHour: prefs.reminderHour,
+          preferences: prefs,
+          redactAmounts: redactReminderAmounts,
         }).catch(() => {});
       })
       .catch((cause: unknown) => {
@@ -160,7 +156,7 @@ export default function EmisScreen() {
       .finally(() => {
         if (!isCancelled?.()) setIsLoading(false);
       });
-  }, [emiRepository, sourceRepository, transactionRepository, preferencesRepository]);
+  }, [emiRepository, sourceRepository, transactionRepository, preferencesRepository, redactReminderAmounts]);
 
   useFocusEffect(
     useCallback(() => {
@@ -265,6 +261,7 @@ export default function EmisScreen() {
           enabled: reminderPrefs.emiRemindersEnabled,
           leadDays: reminderPrefs.emiLeadDays,
           reminderHour: reminderPrefs.reminderHour,
+          redactAmounts: redactReminderAmounts,
         }).catch(() => {});
       }
       refresh();
@@ -281,6 +278,7 @@ export default function EmisScreen() {
       enabled: reminderPrefs.emiRemindersEnabled,
       leadDays: reminderPrefs.emiLeadDays,
       reminderHour: reminderPrefs.reminderHour,
+      redactAmounts: redactReminderAmounts,
     }).catch(() => {});
     refresh();
   }
@@ -476,6 +474,7 @@ export default function EmisScreen() {
                   enabled: reminderPrefs.emiRemindersEnabled,
                   leadDays: reminderPrefs.emiLeadDays,
                   reminderHour: reminderPrefs.reminderHour,
+                  redactAmounts: redactReminderAmounts,
                 }).catch(() => {});
               }
               refresh();
@@ -491,6 +490,7 @@ export default function EmisScreen() {
 
 function OccurrenceCard({ row, sourceName, onMarkPaid }: { row: OccurrenceRow; sourceName: string; onMarkPaid: (row: OccurrenceRow) => Promise<void> }) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const { schedule, occurrence, status } = row;
   const [isMarking, setIsMarking] = useState(false);
 
@@ -520,7 +520,11 @@ function OccurrenceCard({ row, sourceName, onMarkPaid }: { row: OccurrenceRow; s
         </View>
       </View>
       <View style={styles.emiFooter}>
-        <ThemedText type="heading">{formatMinor(schedule.amountMinor, schedule.currencyCode)}</ThemedText>
+        <ThemedText
+          type="heading"
+          accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}>
+          {formatAmount(schedule.amountMinor, schedule.currencyCode)}
+        </ThemedText>
         {(status === "upcoming" || status === "due-today" || status === "overdue") && (
           <Button label={isMarking ? "Marking..." : "Mark paid"} variant="secondary" onPress={() => { void handlePress(); }} disabled={isMarking} />
         )}
@@ -540,6 +544,7 @@ type ScheduleCardProps = {
 
 function ScheduleCard({ schedule, sourceName, onEdit, onSetStatus }: ScheduleCardProps) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const freqLabel: Record<string, string> = { monthly: "Monthly", weekly: "Weekly", quarterly: "Quarterly" };
   const scheduleStatusColor: Record<EmiStatus, "textSecondary" | "primary" | "positive" | "warning"> = {
     active: "primary",
@@ -567,7 +572,11 @@ function ScheduleCard({ schedule, sourceName, onEdit, onSetStatus }: ScheduleCar
         </View>
       </View>
 
-      <ThemedText type="heading">{formatMinor(schedule.amountMinor, schedule.currencyCode)}</ThemedText>
+      <ThemedText
+        type="heading"
+        accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}>
+        {formatAmount(schedule.amountMinor, schedule.currencyCode)}
+      </ThemedText>
 
       {schedule.status !== "completed" && (
         <View style={styles.scheduleActions}>

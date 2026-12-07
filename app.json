@@ -32,6 +32,13 @@
           "image": "./assets/images/arthika-symbol-color.png",
           "imageWidth": 76
         }
+      ],
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow ARTHIKA to unlock with Face ID."
+        }
       ]
     ],
     "experiments": {

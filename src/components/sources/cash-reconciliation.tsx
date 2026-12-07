@@ -23,10 +23,11 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Radii, Spacing } from '@/constants/theme';
+import { usePrivacy } from '@/contexts/privacy-context';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useDatabase } from '@/database/database-provider';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMinor, parseMajorToMinor } from '@/lib/money';
+import { parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -74,6 +75,7 @@ export function CashReconciliation({
   onSaved,
 }: CashReconciliationProps) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const repository = createReconciliationRepository(client);
 
@@ -85,7 +87,7 @@ export function CashReconciliation({
   const [showDenomHelper, setShowDenomHelper] = useState(false);
   const [denom, setDenom] = useState<DenomState>(initialDenomState);
 
-  const trackedBalance = formatMinor(balanceMinor, currencyCode);
+  const trackedBalance = formatAmount(balanceMinor, currencyCode);
 
   function handleDenomChange(face: number, value: string) {
     // Allow only non-negative integers
@@ -168,7 +170,11 @@ export function CashReconciliation({
           {/* ── Tracked balance ── */}
           <Card style={styles.summaryCard}>
             <ThemedText type="small" themeColor="textSecondary">Currently tracked</ThemedText>
-            <ThemedText type="title">{trackedBalance}</ThemedText>
+            <ThemedText
+              type="title"
+              accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+              {trackedBalance}
+            </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
               Physical cash in {sourceName} according to your records.
             </ThemedText>

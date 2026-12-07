@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Radii, Spacing } from "@/constants/theme";
+import { usePrivacy } from "@/contexts/privacy-context";
 import { useDatabase } from "@/database/database-provider";
 import {
     createMoneySourceRepository,
@@ -46,6 +47,7 @@ const typeLabel: Record<MoneySourceType, string> = {
 
 export default function SourcesScreen() {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const sourceRepository = useMemo(
     () => createMoneySourceRepository(client),
@@ -310,8 +312,11 @@ export default function SourcesScreen() {
                                 {source.currencyCode}
                               </ThemedText>
                             </View>
-                            <ThemedText type="heading">
-                              {formatMinor(balanceMinor, source.currencyCode)}
+                            <ThemedText
+                              type="heading"
+                              accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}
+                            >
+                              {formatAmount(balanceMinor, source.currencyCode)}
                             </ThemedText>
                           </View>
 

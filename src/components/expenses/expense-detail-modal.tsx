@@ -11,10 +11,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Radii, Spacing } from '@/constants/theme';
+import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import { createTransactionRepository, type Transaction } from '@/database/repositories/transactions';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -26,6 +26,7 @@ type ExpenseDetailModalProps = {
 
 export function ExpenseDetailModal({ transactionId, onClose, onVoided }: ExpenseDetailModalProps) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createTransactionRepository(client), [client]);
 
@@ -69,7 +70,11 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
 
   const currency = 'INR';
   const amountLabel = transaction
-    ? `${transaction.direction === 'debit' ? '−' : '+'} ${formatMinor(transaction.amountMinor, currency)}`
+    ? formatSignedAmount(
+        transaction.amountMinor,
+        currency,
+        transaction.direction === 'debit' ? '− ' : '+ ',
+      )
     : '—';
 
   return (
@@ -121,7 +126,11 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
               <>
                 <Card style={styles.detailCard}>
                   <ThemedText type="label" themeColor="textSecondary">Amount</ThemedText>
-                  <ThemedText type="title">{amountLabel}</ThemedText>
+                  <ThemedText
+                    type="title"
+                    accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                    {amountLabel}
+                  </ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
                     {transaction.description ?? 'No description'}
                   </ThemedText>

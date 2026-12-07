@@ -13,10 +13,11 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Radii, Spacing } from '@/constants/theme';
+import { usePrivacy } from '@/contexts/privacy-context';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useDatabase } from '@/database/database-provider';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMinor, parseMajorToMinor } from '@/lib/money';
+import { parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -38,6 +39,7 @@ export function UpdateBalance({
   onSaved,
 }: UpdateBalanceProps) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const repository = createReconciliationRepository(client);
 
@@ -47,7 +49,7 @@ export function UpdateBalance({
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const currentBalance = formatMinor(balanceMinor, currencyCode);
+  const currentBalance = formatAmount(balanceMinor, currencyCode);
 
   async function handleSave() {
     if (isSaving) return;
@@ -110,7 +112,11 @@ export function UpdateBalance({
 
             <Card style={styles.summaryCard}>
               <ThemedText type="small" themeColor="textSecondary">Currently tracked</ThemedText>
-              <ThemedText type="title">{currentBalance}</ThemedText>
+              <ThemedText
+                type="title"
+                accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                {currentBalance}
+              </ThemedText>
             </Card>
 
             <View style={styles.fieldGroup}>

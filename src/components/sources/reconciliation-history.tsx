@@ -19,13 +19,14 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Radii, Spacing } from "@/constants/theme";
+import { usePrivacy } from "@/contexts/privacy-context";
 import { useDatabase } from "@/database/database-provider";
 import {
     createReconciliationRepository,
     type Reconciliation,
 } from "@/database/repositories/reconciliations";
 import { useTheme } from "@/hooks/use-theme";
-import { formatMinor } from "@/lib/money";
+import { MASKED_AMOUNT } from "@/lib/money";
 
 import { ThemedText } from "../themed-text";
 
@@ -53,6 +54,7 @@ export function ReconciliationHistory({
   onClose,
 }: ReconciliationHistoryProps) {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = createReconciliationRepository(client);
 
@@ -176,8 +178,14 @@ export function ReconciliationHistory({
                         </ThemedText>
 
                         <View style={styles.balanceRow}>
-                          <ThemedText type="small" themeColor="textSecondary">
-                            {formatMinor(
+                          <ThemedText
+                            type="small"
+                            themeColor="textSecondary"
+                            accessibilityLabel={
+                              isPrivacyEnabled ? "Amount hidden" : undefined
+                            }
+                          >
+                            {formatAmount(
                               rec.previousBalanceMinor,
                               currencyCode,
                             )}
@@ -186,8 +194,16 @@ export function ReconciliationHistory({
                             {" "}
                             →{" "}
                           </ThemedText>
-                          <ThemedText type="small">
-                            {formatMinor(rec.enteredBalanceMinor, currencyCode)}
+                          <ThemedText
+                            type="small"
+                            accessibilityLabel={
+                              isPrivacyEnabled ? "Amount hidden" : undefined
+                            }
+                          >
+                            {formatAmount(
+                              rec.enteredBalanceMinor,
+                              currencyCode,
+                            )}
                           </ThemedText>
                         </View>
 
@@ -200,10 +216,22 @@ export function ReconciliationHistory({
 
                       {/* Right: difference */}
                       <View style={styles.diffCol}>
-                        <ThemedText type="smallBold" themeColor={diffColor}>
-                          {diff === 0
-                            ? "No change"
-                            : `${diffSign}${formatMinor(Math.abs(diff), currencyCode)}`}
+                        <ThemedText
+                          type="smallBold"
+                          themeColor={diffColor}
+                          accessibilityLabel={
+                            isPrivacyEnabled ? "Amount hidden" : undefined
+                          }
+                        >
+                          {isPrivacyEnabled
+                            ? MASKED_AMOUNT
+                            : diff === 0
+                              ? "No change"
+                              : formatSignedAmount(
+                                  Math.abs(diff),
+                                  currencyCode,
+                                  diffSign,
+                                )}
                         </ThemedText>
                         {diff !== 0 && (
                           <ThemedText type="small" themeColor="textSecondary">

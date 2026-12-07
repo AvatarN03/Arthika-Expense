@@ -36,6 +36,7 @@ export type SyncShortfallAlertsFromDataInput = {
   horizonDays?: number;
   reminderHour?: number;
   reminderMinute?: number;
+  redactAmounts?: boolean;
   now?: Date;
   service: NotificationService;
 };
@@ -107,6 +108,7 @@ export function syncShortfallAlertsFromDataWithService(
     horizonDays,
     reminderHour: input.reminderHour,
     reminderMinute: input.reminderMinute,
+    redactAmounts: input.redactAmounts,
     now,
     service: input.service,
   });

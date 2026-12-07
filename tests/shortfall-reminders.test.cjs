@@ -231,3 +231,41 @@ test('syncShortfallRemindersWithService handles web and denied permissions safel
     cancelledCount: 0,
   });
 });
+
+test('planShortfallReminders and syncShortfallAlertsFromDataWithService redact amounts when redactAmounts is true', async () => {
+  const { service, scheduled } = createMemoryNotificationService();
+  const now = new Date(2026, 11, 5, 8, 0, 0, 0);
+
+  await syncShortfallAlertsFromDataWithService({
+    sources: [{ id: 'src-hdfc', name: 'HDFC Savings', openingBalanceMinor: 150000, currencyCode: 'INR' }],
+    ledgerEntries: [],
+    schedules: [
+      {
+        id: 'sched-1',
+        sourceId: 'src-hdfc',
+        amountMinor: 200000,
+        currencyCode: 'INR',
+        frequency: 'monthly',
+        startDate: '2026-12-10',
+        totalOccurrences: 1,
+        status: 'active',
+      },
+    ],
+    paidOccurrences: [],
+    enabled: true,
+    reminderHour: 9,
+    redactAmounts: true,
+    now,
+    service,
+  });
+
+  const alert = scheduled.get('shortfall:src-hdfc:INR');
+  assert.ok(alert);
+  assert.equal(alert.title, 'Potential shortfall: HDFC Savings');
+  assert.equal(
+    alert.body,
+    'Tracked balance may not cover upcoming EMIs (30-day horizon). Open ARTHIKA to view amounts.',
+  );
+  assert.equal(/1,?500|2,?000|500|₹|INR/.test(alert.body), false);
+  assert.equal('shortfallMinor' in alert.data, false);
+});

@@ -1,7 +1,13 @@
 require('./register-typescript.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { formatMinor, parseMajorToMinor } = require('../src/lib/money.ts');
+const {
+  MASKED_AMOUNT,
+  formatDisplayMinor,
+  formatMinor,
+  formatSignedDisplayMinor,
+  parseMajorToMinor,
+} = require('../src/lib/money.ts');
 
 test('decimal input converts to exact integer minor units', () => {
   assert.equal(parseMajorToMinor('42500'), 4250000);
@@ -45,4 +51,27 @@ test('formatMinor produces display text and rejects invalid values', () => {
   for (const currency of ['inr', 'IN', 'INRR', '']) {
     assert.throws(() => formatMinor(0, currency));
   }
+});
+
+test('formatDisplayMinor masks amounts consistently and still validates inputs', () => {
+  assert.equal(formatDisplayMinor(4250000, 'INR', false), formatMinor(4250000, 'INR'));
+  assert.equal(formatDisplayMinor(4250000, 'INR', true), MASKED_AMOUNT);
+  assert.equal(formatDisplayMinor(0, 'USD', true), MASKED_AMOUNT);
+
+  assert.throws(() => formatDisplayMinor(1.5, 'INR', true));
+  assert.throws(() => formatDisplayMinor(100, 'inr', true));
+});
+
+test('formatSignedDisplayMinor includes sign only when unmasked', () => {
+  assert.equal(
+    formatSignedDisplayMinor(50000, 'INR', '−', false),
+    `−${formatMinor(50000, 'INR')}`,
+  );
+  assert.equal(
+    formatSignedDisplayMinor(50000, 'INR', '+', false),
+    `+${formatMinor(50000, 'INR')}`,
+  );
+  assert.equal(formatSignedDisplayMinor(50000, 'INR', '−', true), MASKED_AMOUNT);
+  assert.equal(formatSignedDisplayMinor(50000, 'INR', '+', true), MASKED_AMOUNT);
+  assert.equal(formatSignedDisplayMinor(50000, 'INR', '', false), formatMinor(50000, 'INR'));
 });

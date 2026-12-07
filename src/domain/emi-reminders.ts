@@ -57,6 +57,7 @@ export type PlanEmiRemindersInput = {
   leadDays?: readonly number[];
   reminderHour?: number;
   reminderMinute?: number;
+  redactAmounts?: boolean;
 };
 
 function assertNonEmptyText(value: unknown, label: string): string {
@@ -183,8 +184,28 @@ function buildReminderCopy(
   dueDate: string,
   offsetDays: number,
   sourceName: string | undefined,
+  redactAmounts = false,
 ): { title: string; body: string } {
   const name = assertNonEmptyText(schedule.name, 'Schedule name');
+  if (redactAmounts) {
+    if (offsetDays === 0) {
+      return {
+        title: `EMI due today: ${name}`,
+        body: 'Due today. Open ARTHIKA to view amount.',
+      };
+    }
+    if (offsetDays === 1) {
+      return {
+        title: `EMI due tomorrow: ${name}`,
+        body: `Due tomorrow (${dueDate}). Open ARTHIKA to view amount.`,
+      };
+    }
+    return {
+      title: `EMI due in ${offsetDays} days: ${name}`,
+      body: `Due on ${dueDate}. Open ARTHIKA to view amount.`,
+    };
+  }
+
   const amount = formatMinor(schedule.amountMinor, schedule.currencyCode);
   const sourceSuffix = sourceName ? ` from ${sourceName}` : '';
 
@@ -285,7 +306,13 @@ export function planEmiReminders(input: PlanEmiRemindersInput): PlannedEmiRemind
           continue;
         }
 
-        const { title, body } = buildReminderCopy(schedule, occ.dueDate, offsetDays, sourceName);
+        const { title, body } = buildReminderCopy(
+          schedule,
+          occ.dueDate,
+          offsetDays,
+          sourceName,
+          Boolean(input.redactAmounts),
+        );
         planned.push({
           identifier: emiReminderIdentifier(scheduleId, occ.occurrenceNumber, offsetDays),
           scheduleId,

@@ -1,6 +1,148 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 8.6 shortfall notification triggers
+## Latest checkpoint: Phase 9.6 review sensitive information exposure
+
+- Audited screen masking, console logging, error strings, `SecureStore` vs
+  `app_settings` separation, and OS notification payloads.
+- Added `redactAmounts` support to `planEmiReminders`
+  (`src/domain/emi-reminders.ts`), `planShortfallReminders`
+  (`src/domain/shortfall-reminders.ts`), and
+  `syncShortfallAlertsFromDataWithService`
+  (`src/services/shortfall-reminders-core.ts`), omitting currency amounts and
+  numeric payload fields (`shortfallMinor`) from scheduled notifications when
+  `redactAmounts` is true.
+- Extracted `syncAllRemindersFromData` (`src/services/reminder-sync.ts`) and
+  wired `redactAmounts: isPrivacyEnabled || hasPin` across Home
+  (`src/app/index.tsx`), EMIs (`src/app/emis.tsx`), and Settings
+  (`src/app/settings.tsx`), re-syncing reminders when Privacy Mode or App Lock
+  toggles and explaining the boundary in Settings.
+- Added redaction unit tests in `tests/emi-reminders.test.cjs` and
+  `tests/shortfall-reminders.test.cjs` (181 total tests: 44 database + 137
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Phase 9 (Privacy and app lock) is now complete. Next proposed subtask:
+  Phase 10.1 define versioned backup format, after review.
+
+## Previous checkpoint: Phase 9.5 app lifecycle and auto-lock policy (historical)
+
+- Added pure auto-lock policy definitions and timing logic in
+  `src/domain/app-lock.ts` (`AUTO_LOCK_POLICIES`: `immediately`, `30s`, `1m`,
+  `5m`; `DEFAULT_AUTO_LOCK_POLICY = '5m'`, `AUTO_LOCK_LABELS`,
+  `parseAutoLockPolicy`, `shouldLockOnResume`).
+- Persisted `AUTO_LOCK_STORAGE_KEY` in `src/services/pin-storage-core.ts`
+  (`SecureStore`, cleared automatically when App Lock is disabled).
+- Wired `AppState.addEventListener('change', ...)` in `AppLockProvider`
+  (`src/contexts/app-lock-context.tsx`) to re-lock on background/resume
+  according to the selected timeout, guard active OS biometric prompts against
+  accidental re-lock loops, expose `lockNow()` for manual locking, and show an
+  opaque ARTHIKA background shield overlay while `appState !== 'active'` so
+  open forms stay intact without leaking balances in the OS app switcher.
+- Replaced the placeholder Auto-lock row in Settings (`src/app/settings.tsx`)
+  with interactive timeout chips and added a **Lock now** action when App Lock
+  is enabled.
+- Added timeout/resume and policy-persistence unit tests in
+  `tests/app-lock.test.cjs` (179 total tests: 44 database + 135
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 9.6 review sensitive information exposure, after
+  review.
+
+## Previous checkpoint: Phase 9.4 biometric unlock where supported (historical)
+
+- Installed SDK 58-compatible `expo-local-authentication` (`~58.0.3`) via
+  `npx expo install` and added the `expo-local-authentication` config plugin
+  (with `faceIDPermission`) to `app.json`.
+- Added `createBiometricsService` in `src/services/biometrics-core.ts` and
+  `biometricsService` in `src/services/biometrics.ts` to inspect
+  `hasHardwareAsync`, `isEnrolledAsync`, and `supportedAuthenticationTypesAsync`
+  and run `authenticateAsync` with `disableDeviceFallback: true` and `"Use PIN"`
+  fallback, safely handling web, missing hardware, unenrolled biometrics,
+  cancel, and lockout states.
+- Extended `src/services/pin-storage-core.ts` with `BIOMETRICS_STORAGE_KEY` and
+  `setBiometricsEnabled` in `SecureStore` (cleared automatically when App Lock
+  is disabled) so `AppLockProvider` stays independent of SQLite.
+- Updated `AppLockProvider` (`src/contexts/app-lock-context.tsx`) and
+  `LockScreen` (`src/components/security/lock-screen.tsx`) to offer automatic
+  and retryable biometric unlock alongside the PIN pad fallback.
+- Wired the **Biometrics** switch and live capability/enrollment status in
+  Settings (`src/app/settings.tsx`), requiring a biometric check before
+  enabling.
+- Added 4 unit tests in `tests/biometrics.test.cjs` and expanded
+  `tests/app-lock.test.cjs` (178 total tests: 44 database + 134
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 9.5 app lifecycle and auto-lock policy, after
+  review.
+
+## Previous checkpoint: Phase 9.3 secure PIN setup/verification (historical)
+
+- Installed SDK 58-compatible `expo-secure-store` (`~58.0.3`) and `expo-crypto`
+  (`~58.0.9`) via `npx expo install` and added the `expo-secure-store` plugin
+  to `app.json`.
+- Added pure 4-/6-digit PIN validation and salted iterated SHA-256 hashing /
+  constant-time verification in `src/domain/app-lock.ts`
+  (`validatePinFormat`, `createPinCredential`, `verifyPinCredential`,
+  `parseStoredPinCredential`), ensuring plain-text PINs are never stored.
+- Added `createPinStorageService` in `src/services/pin-storage-core.ts` and
+  `pinStorageService` in `src/services/pin-storage.ts` storing credentials in
+  device secure keystore (`SecureStore`, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`) and
+  safely marking web as unsupported.
+- Added `PinPad` (`src/components/security/pin-pad.tsx`), `LockScreen`
+  (`src/components/security/lock-screen.tsx`), `PinSetupModal`
+  (`src/components/security/pin-setup-modal.tsx`), and `AppLockProvider`
+  (`src/contexts/app-lock-context.tsx`) mounted in `src/app/_layout.tsx`
+  above `DatabaseProvider` so locked apps never mount tabs/balances behind the
+  lock screen.
+- Wired **App lock** setup/disable and **Change PIN** flows in Settings
+  (`src/app/settings.tsx`), requiring current-PIN verification before change or
+  disable.
+- Added 5 unit tests in `tests/app-lock.test.cjs` registered under
+  `test:domain` in `package.json` (174 total tests: 44 database + 130
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 9.4 biometric unlock where supported, after
+  review.
+
+## Previous checkpoint: Phase 9.2 persist privacy preference (historical)
+
+- Extracted shared `app_settings` query and boolean helpers
+  (`readAppSetting`, `upsertAppSetting`, `parseBooleanSetting`,
+  `normalizeBooleanSetting`) into `src/database/repositories/app-settings.ts`
+  and reused them in `src/database/repositories/reminder-preferences.ts`.
+- Added `createPrivacyPreferencesRepository` in
+  `src/database/repositories/privacy-preferences.ts` persisting
+  `'privacy.enabled'` (`DEFAULT_PRIVACY_ENABLED = false`) in the existing
+  schema v8 `app_settings` table.
+- Updated `PrivacyProvider` (`src/contexts/privacy-context.tsx`) to hydrate the
+  saved preference from SQLite before rendering child screens (preventing any
+  unmasked balance flash on launch when Privacy Mode is enabled) and persist
+  toggles/updates across restarts with error rollback and `privacyError`
+  surfacing in Settings (`src/app/settings.tsx`).
+- Added 3 real-SQLite tests in `tests/privacy-preferences.test.cjs` registered
+  under `test:database` in `package.json` (169 total tests: 44 database + 125
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 9.3 secure PIN setup/verification, after review.
+
+## Previous checkpoint: Phase 9.1 global privacy state and amount masking (historical)
+
+- Added `MASKED_AMOUNT` (`••••••`), `formatDisplayMinor`, and
+  `formatSignedDisplayMinor` in `src/lib/money.ts` so masked monetary values
+  omit digits and signs consistently while still validating inputs.
+- Added `PrivacyProvider` and `usePrivacy()` in
+  `src/contexts/privacy-context.tsx` and mounted `PrivacyProvider` inside
+  `DatabaseProvider` in `src/app/_layout.tsx` so every tab screen and modal
+  shares one privacy state (`isPrivacyEnabled`, `setPrivacyEnabled`,
+  `togglePrivacy`, `formatAmount`, `formatSignedAmount`).
+- Connected `AmountDisplay` (`src/components/ui/amount-display.tsx`) to
+  `usePrivacy()` (keeping an optional `masked` override), added the
+  accessible eye toggle button to Home (`src/app/index.tsx`), and wired the
+  Settings Privacy mode switch (`src/app/settings.tsx`) to the global state.
+- Masked inline monetary amounts and screen-reader labels across Home
+  (`src/app/index.tsx`), Sources (`src/app/sources.tsx`), Activity
+  (`src/app/activity.tsx`), EMIs (`src/app/emis.tsx`),
+  `ShortfallWarningsCard`, `EditEmi`, `ExpenseDetailModal`, `UpdateBalance`,
+  `CashReconciliation`, and `ReconciliationHistory`.
+- Added 2 unit tests in `tests/money.test.cjs` (166 total tests: 41 database +
+  125 domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 9.2 persist privacy preference, after review.
+
+## Previous checkpoint: Phase 8.6 shortfall notification triggers (historical)
 
 - Extracted shared `reconcileNotificationsForPrefix` into
   `src/services/notifications-core.ts` and reused it in both

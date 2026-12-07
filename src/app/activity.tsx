@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Radii, Spacing } from "@/constants/theme";
+import { usePrivacy } from "@/contexts/privacy-context";
 import { useDatabase } from "@/database/database-provider";
 import {
     createMoneySourceRepository,
@@ -89,6 +90,7 @@ function formatActivityDate(occurredAt: string): string {
 
 export default function ActivityScreen() {
   const theme = useTheme();
+  const { isPrivacyEnabled, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const sourceRepository = useMemo(
     () => createMoneySourceRepository(client),
@@ -342,11 +344,14 @@ export default function ActivityScreen() {
                               ? "positive"
                               : "destructive"
                           }
+                          accessibilityLabel={
+                            isPrivacyEnabled ? "Amount hidden" : undefined
+                          }
                         >
-                          {item.direction === "debit" ? "−" : "+"}
-                          {formatMinor(
+                          {formatSignedAmount(
                             item.amountMinor,
                             currencyById.get(item.sourceId) ?? "INR",
+                            item.direction === "debit" ? "−" : "+",
                           )}
                         </ThemedText>
                       </View>

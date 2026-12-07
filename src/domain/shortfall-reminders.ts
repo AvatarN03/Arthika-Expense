@@ -28,7 +28,7 @@ export type PlannedShortfallReminder = {
     kind: 'shortfall-reminder';
     sourceId: string;
     currencyCode: string;
-    shortfallMinor: number;
+    shortfallMinor?: number;
     horizonDays: number;
   };
 };
@@ -40,6 +40,7 @@ export type PlanShortfallRemindersInput = {
   horizonDays?: number;
   reminderHour?: number;
   reminderMinute?: number;
+  redactAmounts?: boolean;
 };
 
 function assertNonEmptyText(value: unknown, label: string): string {
@@ -148,9 +149,10 @@ export function planShortfallReminders(
     }
 
     const sourceName = lookupSourceName(input.sourceNameById, item.sourceId);
-    const trackedText = formatMinor(item.trackedMinor, item.currencyCode);
-    const shortfallText = formatMinor(item.shortfallMinor, item.currencyCode);
-    const committedText = formatMinor(item.committedMinor, item.currencyCode);
+    const redactAmounts = Boolean(input.redactAmounts);
+    const body = redactAmounts
+      ? `Tracked balance may not cover upcoming EMIs (${horizonDays}-day horizon). Open ARTHIKA to view amounts.`
+      : `Tracked ${formatMinor(item.trackedMinor, item.currencyCode)} is ${formatMinor(item.shortfallMinor, item.currencyCode)} short of ${formatMinor(item.committedMinor, item.currencyCode)} in EMIs (${horizonDays}-day horizon).`;
 
     planned.push({
       identifier,
@@ -158,12 +160,12 @@ export function planShortfallReminders(
       currencyCode: item.currencyCode,
       triggerAt,
       title: `Potential shortfall: ${sourceName}`,
-      body: `Tracked ${trackedText} is ${shortfallText} short of ${committedText} in EMIs (${horizonDays}-day horizon).`,
+      body,
       data: {
         kind: 'shortfall-reminder',
         sourceId: item.sourceId,
         currencyCode: item.currencyCode,
-        shortfallMinor: item.shortfallMinor,
+        ...(redactAmounts ? {} : { shortfallMinor: item.shortfallMinor }),
         horizonDays,
       },
     });
