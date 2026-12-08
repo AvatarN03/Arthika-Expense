@@ -1,28 +1,39 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Platform, StyleSheet } from 'react-native';
 
 import AppTabs from '@/components/app-tabs';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { AppLockProvider } from '@/contexts/app-lock-context';
+import { AppPreferencesProvider, useAppPreferences } from '@/contexts/app-preferences-context';
 import { PrivacyProvider } from '@/contexts/privacy-context';
 import { DatabaseProvider } from '@/database/database-provider';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function ThemedAppShell() {
+  const { resolvedColorScheme } = useAppPreferences();
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={resolvedColorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+      <StatusBar style={resolvedColorScheme === 'dark' ? 'light' : 'dark'} />
       <AppLockProvider>
-        <DatabaseProvider>
-          <PrivacyProvider>
-            <ThemedView style={styles.container}>
-              <AppTabs />
-            </ThemedView>
-          </PrivacyProvider>
-        </DatabaseProvider>
+        <PrivacyProvider>
+          <ThemedView style={styles.container}>
+            <AppTabs />
+          </ThemedView>
+        </PrivacyProvider>
       </AppLockProvider>
     </ThemeProvider>
+  );
+}
+
+export default function TabLayout() {
+  return (
+    <DatabaseProvider>
+      <AppPreferencesProvider>
+        <ThemedAppShell />
+      </AppPreferencesProvider>
+    </DatabaseProvider>
   );
 }
 

@@ -23,7 +23,7 @@ test("production migrations initialize repeatedly with no seeded financial data"
           db.getFirstAsync("PRAGMA user_version"),
         )
       ).user_version,
-      8,
+      9,
     );
     const tables = await client.withSession((db) =>
       db.getAllAsync("SELECT name FROM sqlite_master WHERE type = 'table'"),

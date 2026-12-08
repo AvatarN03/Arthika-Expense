@@ -8,7 +8,7 @@
 
 export const BACKUP_FORMAT = 'arthika-backup';
 export const BACKUP_FORMAT_VERSION = 1;
-export const SUPPORTED_BACKUP_SCHEMA_VERSION = 8;
+export const SUPPORTED_BACKUP_SCHEMA_VERSION = 9;
 export const RESTORE_POLICY = 'replace-all' as const;
 
 export type BackupMoneySourceType = 'bank' | 'cash' | 'wallet';
@@ -34,6 +34,7 @@ export type BackupTransaction = {
   direction: BackupTransactionDirection;
   amountMinor: number;
   sourceId: string;
+  category?: string | null;
   description: string | null;
   paymentMethod: string | null;
   occurredAt: string;
@@ -279,6 +280,8 @@ function validateTransaction(raw: unknown, index: number): BackupTransaction {
     direction: direction as BackupTransactionDirection,
     amountMinor: assertPositiveSafeInteger(rec.amountMinor, `${label}.amountMinor`),
     sourceId: assertNonEmptyText(rec.sourceId, `${label}.sourceId`),
+    category:
+      rec.category === undefined ? null : assertOptionalText(rec.category, `${label}.category`),
     description: assertOptionalText(rec.description, `${label}.description`),
     paymentMethod: assertOptionalText(rec.paymentMethod, `${label}.paymentMethod`),
     occurredAt: assertUtcIsoTimestamp(rec.occurredAt, `${label}.occurredAt`),

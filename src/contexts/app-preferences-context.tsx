@@ -1,0 +1,224 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+
+import { useDatabase } from '@/database/database-provider';
+import {
+  createDisplayPreferencesRepository,
+  DEFAULT_DISPLAY_PREFERENCES,
+  normalizeCurrencyCode,
+  normalizeThemePreference,
+  type DisplayPreferences,
+  type ThemePreference,
+} from '@/database/repositories/display-preferences';
+import { useColorScheme as useSystemColorScheme } from '@/hooks/use-color-scheme';
+
+export type ResolvedColorScheme = 'light' | 'dark';
+
+export type AppPreferencesContextValue = {
+  themePreference: ThemePreference;
+  resolvedColorScheme: ResolvedColorScheme;
+  defaultCurrency: string;
+  isHydrated: boolean;
+  preferencesError: string | null;
+  setThemePreference: (theme: ThemePreference) => Promise<ThemePreference>;
+  setDefaultCurrency: (currencyCode: string) => Promise<string>;
+  refreshPreferences: () => Promise<DisplayPreferences>;
+};
+
+const AppPreferencesContext = createContext<AppPreferencesContextValue | null>(null);
+
+/**
+ * Provides persisted theme override and default display currency across all screens,
+ * tabs, and lock surfaces.
+ */
+export function AppPreferencesProvider({ children }: { children: ReactNode }) {
+  const client = useDatabase();
+  const repository = useMemo(() => createDisplayPreferencesRepository(client), [client]);
+  const systemScheme = useSystemColorScheme();
+
+  const [preferences, setPreferences] = useState<DisplayPreferences>(DEFAULT_DISPLAY_PREFERENCES);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const [preferencesError, setPreferencesError] = useState<string | null>(null);
+
+  const prefsRef = useRef<DisplayPreferences>(DEFAULT_DISPLAY_PREFERENCES);
+  const hasUserChangedRef = useRef(false);
+  const writeSeqRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    hasUserChangedRef.current = false;
+
+    repository
+      .get()
+      .then((persisted) => {
+        if (!active || hasUserChangedRef.current) return;
+        prefsRef.current = persisted;
+        setPreferences(persisted);
+        setPreferencesError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setPreferencesError(
+          cause instanceof Error ? cause.message : 'Unable to load display preferences.',
+        );
+      })
+      .finally(() => {
+        if (active) setIsHydrated(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [repository]);
+
+  const setThemePreference = useCallback(
+    async (nextTheme: ThemePreference): Promise<ThemePreference> => {
+      const normalized = normalizeThemePreference(nextTheme);
+      const previous = prefsRef.current;
+      const writeSeq = ++writeSeqRef.current;
+      hasUserChangedRef.current = true;
+
+      const optimistic: DisplayPreferences = { ...previous, theme: normalized };
+      prefsRef.current = optimistic;
+      setPreferences(optimistic);
+      setPreferencesError(null);
+
+      try {
+        const persisted = await repository.setTheme(normalized);
+        if (writeSeqRef.current === writeSeq) {
+          const updated: DisplayPreferences = { ...prefsRef.current, theme: persisted };
+          prefsRef.current = updated;
+          setPreferences(updated);
+        }
+        return persisted;
+      } catch (cause: unknown) {
+        if (writeSeqRef.current === writeSeq) {
+          prefsRef.current = previous;
+          setPreferences(previous);
+        }
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to save theme preference.';
+        setPreferencesError(message);
+        throw new Error(message);
+      }
+    },
+    [repository],
+  );
+
+  const setDefaultCurrency = useCallback(
+    async (nextCurrency: string): Promise<string> => {
+      const normalized = normalizeCurrencyCode(nextCurrency);
+      const previous = prefsRef.current;
+      const writeSeq = ++writeSeqRef.current;
+      hasUserChangedRef.current = true;
+
+      const optimistic: DisplayPreferences = { ...previous, defaultCurrency: normalized };
+      prefsRef.current = optimistic;
+      setPreferences(optimistic);
+      setPreferencesError(null);
+
+      try {
+        const persisted = await repository.setDefaultCurrency(normalized);
+        if (writeSeqRef.current === writeSeq) {
+          const updated: DisplayPreferences = {
+            ...prefsRef.current,
+            defaultCurrency: persisted,
+          };
+          prefsRef.current = updated;
+          setPreferences(updated);
+        }
+        return persisted;
+      } catch (cause: unknown) {
+        if (writeSeqRef.current === writeSeq) {
+          prefsRef.current = previous;
+          setPreferences(previous);
+        }
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to save currency preference.';
+        setPreferencesError(message);
+        throw new Error(message);
+      }
+    },
+    [repository],
+  );
+
+  const refreshPreferences = useCallback(async (): Promise<DisplayPreferences> => {
+    const readSeq = ++writeSeqRef.current;
+    hasUserChangedRef.current = true;
+    try {
+      const persisted = await repository.get();
+      if (writeSeqRef.current === readSeq) {
+        prefsRef.current = persisted;
+        setPreferences(persisted);
+        setPreferencesError(null);
+      }
+      return persisted;
+    } catch (cause: unknown) {
+      setPreferencesError(
+        cause instanceof Error ? cause.message : 'Unable to refresh display preferences.',
+      );
+      return prefsRef.current;
+    }
+  }, [repository]);
+
+  const resolvedColorScheme: ResolvedColorScheme =
+    preferences.theme === 'system'
+      ? systemScheme === 'dark'
+        ? 'dark'
+        : 'light'
+      : preferences.theme;
+
+  const value = useMemo<AppPreferencesContextValue>(
+    () => ({
+      themePreference: preferences.theme,
+      resolvedColorScheme,
+      defaultCurrency: preferences.defaultCurrency,
+      isHydrated,
+      preferencesError,
+      setThemePreference,
+      setDefaultCurrency,
+      refreshPreferences,
+    }),
+    [
+      preferences,
+      resolvedColorScheme,
+      isHydrated,
+      preferencesError,
+      setThemePreference,
+      setDefaultCurrency,
+      refreshPreferences,
+    ],
+  );
+
+  return <AppPreferencesContext value={value}>{children}</AppPreferencesContext>;
+}
+
+/** Reads persisted appearance & currency preferences inside `AppPreferencesProvider`. */
+export function useAppPreferences(): AppPreferencesContextValue {
+  const context = useContext(AppPreferencesContext);
+  if (!context) {
+    throw new Error('useAppPreferences must be used inside an AppPreferencesProvider.');
+  }
+  return context;
+}
+
+/**
+ * Resolves the effective `'light' | 'dark'` color scheme, honoring any persisted
+ * theme override or falling back safely to the OS scheme before hydration.
+ */
+export function useResolvedColorScheme(): ResolvedColorScheme {
+  const context = useContext(AppPreferencesContext);
+  const systemScheme = useSystemColorScheme();
+  if (context) {
+    return context.resolvedColorScheme;
+  }
+  return systemScheme === 'dark' ? 'dark' : 'light';
+}

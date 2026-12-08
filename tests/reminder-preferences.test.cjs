@@ -95,7 +95,7 @@ test('version 7 database upgrades cleanly to version 8 app_settings without losi
     const version = await client.withSession((db) =>
       db.getFirstAsync('PRAGMA user_version'),
     );
-    assert.equal(version.user_version, 8);
+    assert.equal(version.user_version, 9);
 
     const repo = createReminderPreferencesRepository(client);
     assert.deepEqual(await repo.get(), DEFAULT_REMINDER_PREFERENCES);

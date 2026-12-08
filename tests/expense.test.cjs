@@ -1,12 +1,17 @@
 require('./register-typescript.cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { validateExpense } = require('../src/domain/expense.ts');
+const {
+  buildExpenseOccurredAt,
+  localDateString,
+  validateExpense,
+} = require('../src/domain/expense.ts');
 
 const validInput = {
   amountMinor: 840,
   sourceId: 'abc',
   occurredAt: '2026-11-22T10:30:00+05:30',
+  category: '  Food  ',
   description: '  Groceries  ',
   paymentMethod: '  UPI  ',
 };
@@ -16,6 +21,7 @@ test('valid expense normalizes text and timestamp', () => {
   assert.equal(result.amountMinor, 840);
   assert.equal(result.sourceId, 'abc');
   assert.equal(result.occurredAt, '2026-11-22T05:00:00.000Z');
+  assert.equal(result.category, 'Food');
   assert.equal(result.description, 'Groceries');
   assert.equal(result.paymentMethod, 'UPI');
 });
@@ -58,5 +64,21 @@ test('description and payment method reject null characters and non-strings', ()
   }
   for (const paymentMethod of ['bad\0method', 100]) {
     assert.throws(() => validateExpense({ ...validInput, paymentMethod }));
+  }
+  assert.throws(() => validateExpense({ ...validInput, category: 'bad\0cat' }));
+});
+
+test('buildExpenseOccurredAt accepts valid dates, keeps same-day time, and rejects invalid dates', () => {
+  const now = new Date('2026-12-08T09:15:30.000Z');
+  const todayStr = localDateString(now);
+  assert.equal(buildExpenseOccurredAt(todayStr, now), now.toISOString());
+
+  const past = buildExpenseOccurredAt('2026-11-15', now);
+  assert.equal(past.length, 24);
+  assert.equal(past.endsWith('Z'), true);
+  assert.equal(localDateString(new Date(past)), '2026-11-15');
+
+  for (const bad of ['', '2026/12/08', '2026-02-30', '2026-13-01']) {
+    assert.throws(() => buildExpenseOccurredAt(bad, now));
   }
 });

@@ -140,10 +140,10 @@ export function createReconciliationRepository(client: DatabaseClient) {
         if (adjustmentId) {
           const adjustmentRow = await session.getFirstAsync<{
             id: string; type: 'expense' | 'transfer' | 'adjustment'; direction: 'debit' | 'credit';
-            amount_minor: number; source_id: string; description: string | null;
+            amount_minor: number; source_id: string; category: string | null; description: string | null;
             payment_method: string | null; occurred_at: string; is_voided: number;
             transfer_id: string | null; created_at: string; updated_at: string;
-          }>('SELECT id, type, direction, amount_minor, source_id, description, payment_method, occurred_at, is_voided, transfer_id, created_at, updated_at FROM transactions WHERE id = ?', adjustmentId);
+          }>('SELECT id, type, direction, amount_minor, source_id, category, description, payment_method, occurred_at, is_voided, transfer_id, created_at, updated_at FROM transactions WHERE id = ?', adjustmentId);
           if (adjustmentRow) {
             adjustment = {
               id: adjustmentRow.id,
@@ -151,6 +151,7 @@ export function createReconciliationRepository(client: DatabaseClient) {
               direction: adjustmentRow.direction,
               amountMinor: adjustmentRow.amount_minor,
               sourceId: adjustmentRow.source_id,
+              category: adjustmentRow.category ?? null,
               description: adjustmentRow.description,
               paymentMethod: adjustmentRow.payment_method,
               occurredAt: adjustmentRow.occurred_at,

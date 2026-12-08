@@ -19,7 +19,7 @@ import {
   type AutoLockPolicy,
   type PinLength,
 } from '@/domain/app-lock';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResolvedColorScheme } from '@/contexts/app-preferences-context';
 import {
   biometricsService,
   type BiometricAuthOutcome,
@@ -56,7 +56,7 @@ export type AppLockContextValue = {
 const AppLockContext = createContext<AppLockContextValue | null>(null);
 
 export function AppLockProvider({ children }: { children: ReactNode }) {
-  const scheme = useColorScheme();
+  const scheme = useResolvedColorScheme();
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
   const [hasPin, setHasPin] = useState(false);

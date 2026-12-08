@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Radii, Spacing } from '@/constants/theme';
+import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { useDatabase } from '@/database/database-provider';
 import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
 import { createTransactionRepository } from '@/database/repositories/transactions';
@@ -29,6 +30,7 @@ type TransferFormProps = {
 
 export function TransferForm({ onClose }: TransferFormProps) {
   const theme = useTheme();
+  const { defaultCurrency } = useAppPreferences();
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
@@ -117,7 +119,7 @@ export function TransferForm({ onClose }: TransferFormProps) {
   }
 
   const selectedSource = sources.find((s) => s.id === fromId) ?? sources[0];
-  const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? 'INR');
+  const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? defaultCurrency);
 
   return (
     <SafeAreaProvider style={{ backgroundColor: theme.background }}>

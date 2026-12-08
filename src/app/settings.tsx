@@ -15,10 +15,12 @@ import { AboutLimitationsModal } from '@/components/settings/about-limitations-m
 import { RestoreConfirmationModal } from '@/components/settings/restore-confirmation-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppIcon, IconBadge, type AppIconName } from '@/components/ui/app-icon';
 import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppLock } from '@/contexts/app-lock-context';
+import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import {
   AUTO_LOCK_LABELS,
@@ -27,6 +29,11 @@ import {
 } from '@/domain/app-lock';
 import { useDatabase } from '@/database/database-provider';
 import { createBackupRepository } from '@/database/repositories/backup';
+import {
+  COMMON_CURRENCIES,
+  THEME_PREFERENCES,
+  type ThemePreference,
+} from '@/database/repositories/display-preferences';
 import { createEmiScheduleRepository } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository } from '@/database/repositories/money-sources';
 import {
@@ -53,17 +60,33 @@ type SettingRowProps = {
   title: string;
   subtitle?: string;
   value?: string;
+  icon?: AppIconName;
+  separated?: boolean;
   onPress?: () => void;
   trailing?: ReactNode;
 };
 
-function SettingRow({ title, subtitle, value, onPress, trailing }: SettingRowProps) {
+function SettingRow({
+  title,
+  subtitle,
+  value,
+  icon,
+  separated = false,
+  onPress,
+  trailing,
+}: SettingRowProps) {
+  const theme = useTheme();
   return (
     <Pressable
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      style={({ pressed }) => [styles.row, pressed && onPress && styles.pressed]}>
+      style={({ pressed }) => [
+        styles.row,
+        separated && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.border },
+        pressed && onPress && styles.pressed,
+      ]}>
+      {icon && <IconBadge name={icon} size={34} />}
       <View style={styles.rowText}>
         <ThemedText type="smallBold">{title}</ThemedText>
         {subtitle && (
@@ -80,9 +103,7 @@ function SettingRow({ title, subtitle, value, onPress, trailing }: SettingRowPro
         )}
         {trailing}
         {onPress && !trailing && (
-          <ThemedText type="small" themeColor="textSecondary">
-            ›
-          </ThemedText>
+          <AppIcon name="chevron-right" size={16} colorKey="textSecondary" />
         )}
       </View>
     </Pressable>
@@ -102,6 +123,18 @@ const leadDayLabels: Record<number, string> = {
   0: 'Due day',
 };
 
+const THEME_LABELS: Record<ThemePreference, string> = {
+  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+};
+
+const THEME_SUBTITLES: Record<ThemePreference, string> = {
+  system: 'Matches your device light or dark appearance',
+  light: 'Always uses light appearance',
+  dark: 'Always uses dark appearance',
+};
+
 function formatReminderHour(hour: number): string {
   const period = hour >= 12 ? 'PM' : 'AM';
   const displayHour = hour % 12 === 0 ? 12 : hour % 12;
@@ -117,6 +150,14 @@ export default function SettingsScreen() {
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
 
+  const {
+    themePreference,
+    defaultCurrency,
+    preferencesError,
+    setThemePreference,
+    setDefaultCurrency,
+    refreshPreferences,
+  } = useAppPreferences();
   const { isPrivacyEnabled, privacyError, setPrivacyEnabled, refreshPrivacy } = usePrivacy();
   const {
     isSupported: isAppLockSupported,
@@ -138,6 +179,9 @@ export default function SettingsScreen() {
   const [isAboutVisible, setIsAboutVisible] = useState(false);
   const [isUpdatingBiometrics, setIsUpdatingBiometrics] = useState(false);
   const [isUpdatingAutoLock, setIsUpdatingAutoLock] = useState(false);
+  const [isUpdatingTheme, setIsUpdatingTheme] = useState(false);
+  const [isUpdatingCurrency, setIsUpdatingCurrency] = useState(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [securityFeedback, setSecurityFeedback] = useState<string | null>(null);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
@@ -291,6 +335,36 @@ export default function SettingsScreen() {
     }
   }
 
+  async function handleSelectTheme(nextTheme: ThemePreference) {
+    if (isUpdatingTheme || themePreference === nextTheme) return;
+    setIsUpdatingTheme(true);
+    setAppearanceError(null);
+    try {
+      await setThemePreference(nextTheme);
+    } catch (cause: unknown) {
+      setAppearanceError(
+        cause instanceof Error ? cause.message : 'Unable to update theme preference.',
+      );
+    } finally {
+      setIsUpdatingTheme(false);
+    }
+  }
+
+  async function handleSelectCurrency(nextCurrency: string) {
+    if (isUpdatingCurrency || defaultCurrency === nextCurrency) return;
+    setIsUpdatingCurrency(true);
+    setAppearanceError(null);
+    try {
+      await setDefaultCurrency(nextCurrency);
+    } catch (cause: unknown) {
+      setAppearanceError(
+        cause instanceof Error ? cause.message : 'Unable to update default currency.',
+      );
+    } finally {
+      setIsUpdatingCurrency(false);
+    }
+  }
+
   async function handleExportBackup() {
     if (isExportingBackup || isPickingBackup || isRestoringBackup) return;
     setIsExportingBackup(true);
@@ -339,6 +413,7 @@ export default function SettingsScreen() {
       const [restoredPrivacy, restoredPrefs] = await Promise.all([
         refreshPrivacy(),
         preferencesRepository.get(),
+        refreshPreferences(),
       ]);
       setReminderPrefs(restoredPrefs);
       void syncRemindersWithPrivacy(restoredPrefs, restoredPrivacy || hasPin).catch(() => {});
@@ -375,6 +450,7 @@ export default function SettingsScreen() {
               <SettingRow
                 title="Privacy mode"
                 subtitle="Mask amounts on screen and in notifications"
+                icon="eye-off"
                 trailing={
                   <Switch
                     value={isPrivacyEnabled}
@@ -408,6 +484,7 @@ export default function SettingsScreen() {
             <Card style={styles.group}>
               <SettingRow
                 title="App lock"
+                icon="lock"
                 subtitle={
                   !isAppLockSupported
                     ? 'Requires mobile keystore (unavailable on web)'
@@ -723,18 +800,107 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <SectionHeader title="Appearance" />
             <Card style={styles.group}>
-              <SettingRow title="Theme" subtitle="Follow system setting" value="System" />
-              <SettingRow title="Currency" subtitle="Display currency" value="INR" />
+              <View style={[styles.prefBlock, { borderTopWidth: 0 }]}>
+                <ThemedText type="smallBold">Theme</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {THEME_SUBTITLES[themePreference]}
+                </ThemedText>
+                <View style={styles.chipRow}>
+                  {THEME_PREFERENCES.map((option) => {
+                    const selected = themePreference === option;
+                    return (
+                      <Pressable
+                        key={option}
+                        onPress={() => {
+                          void handleSelectTheme(option);
+                        }}
+                        disabled={isUpdatingTheme}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected, disabled: isUpdatingTheme }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? theme.primary : theme.backgroundElement,
+                            borderColor: selected ? theme.primary : theme.border,
+                            opacity: isUpdatingTheme ? 0.5 : 1,
+                          },
+                          pressed && !isUpdatingTheme && styles.pressed,
+                        ]}
+                      >
+                        <ThemedText
+                          type="small"
+                          themeColor={selected ? 'primaryForeground' : 'text'}
+                        >
+                          {THEME_LABELS[option]}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={[styles.prefBlock, { borderTopColor: theme.border }]}>
+                <ThemedText type="smallBold">Default currency</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Used when adding sources or showing empty-state previews
+                </ThemedText>
+                <View style={styles.chipRow}>
+                  {(COMMON_CURRENCIES.includes(defaultCurrency as (typeof COMMON_CURRENCIES)[number])
+                    ? COMMON_CURRENCIES
+                    : [defaultCurrency, ...COMMON_CURRENCIES]
+                  ).map((code) => {
+                    const selected = defaultCurrency === code;
+                    return (
+                      <Pressable
+                        key={code}
+                        onPress={() => {
+                          void handleSelectCurrency(code);
+                        }}
+                        disabled={isUpdatingCurrency}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected, disabled: isUpdatingCurrency }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? theme.primary : theme.backgroundElement,
+                            borderColor: selected ? theme.primary : theme.border,
+                            opacity: isUpdatingCurrency ? 0.5 : 1,
+                          },
+                          pressed && !isUpdatingCurrency && styles.pressed,
+                        ]}
+                      >
+                        <ThemedText
+                          type="small"
+                          themeColor={selected ? 'primaryForeground' : 'text'}
+                        >
+                          {code}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              {(appearanceError ?? preferencesError) && (
+                <ThemedText
+                  type="small"
+                  themeColor="destructive"
+                  style={styles.feedbackText}
+                  accessibilityRole="alert"
+                >
+                  {appearanceError ?? preferencesError}
+                </ThemedText>
+              )}
             </Card>
           </View>
 
           <View style={styles.section}>
             <SectionHeader title="About" />
             <Card style={styles.group}>
-              <SettingRow title="Version" value={Constants.expoConfig?.version ?? '1.0.0'} />
+              <SettingRow title="Version" icon="chart" value={Constants.expoConfig?.version ?? '1.0.0'} />
               <SettingRow
                 title="Local data & limitations"
                 subtitle="Offline SQLite storage, backup scope, and MVP limits"
+                icon="category"
+                separated
                 onPress={() => setIsAboutVisible(true)}
               />
             </Card>

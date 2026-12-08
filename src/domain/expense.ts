@@ -12,6 +12,7 @@ export type ExpenseInput = {
   amountMinor: number;
   sourceId: string;
   occurredAt: string;
+  category?: string | null;
   description?: string | null;
   paymentMethod?: string | null;
 };
@@ -20,6 +21,7 @@ export type NormalizedExpense = {
   amountMinor: number;
   sourceId: string;
   occurredAt: string;
+  category: string | null;
   description: string | null;
   paymentMethod: string | null;
 };
@@ -62,6 +64,50 @@ function normalizeInstant(value: string): string {
   return canonical;
 }
 
+export function localDateString(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Converts a local `YYYY-MM-DD` calendar date into a canonical UTC ISO timestamp.
+ * Same-day expenses preserve `referenceNow`'s time component for ordering;
+ * backdated/future dates default to local noon to avoid timezone day shifts.
+ */
+export function buildExpenseOccurredAt(
+  dateInput: string,
+  referenceNow: Date = new Date(),
+): string {
+  if (typeof dateInput !== 'string') {
+    throw new Error('Enter a valid date in YYYY-MM-DD format.');
+  }
+  const trimmed = dateInput.trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (!match) {
+    throw new Error('Enter expense date as YYYY-MM-DD.');
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utcCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utcCheck.getUTCFullYear() !== year ||
+    utcCheck.getUTCMonth() !== month - 1 ||
+    utcCheck.getUTCDate() !== day
+  ) {
+    throw new Error('Enter a real calendar date.');
+  }
+
+  if (trimmed === localDateString(referenceNow)) {
+    return normalizeInstant(referenceNow.toISOString());
+  }
+
+  const localNoon = new Date(year, month - 1, day, 12, 0, 0, 0);
+  return normalizeInstant(localNoon.toISOString());
+}
+
 /**
  * Validates and normalizes a user-supplied expense. Returns the exact values a
  * repository should persist, or throws a descriptive error for the first
@@ -72,6 +118,7 @@ export function validateExpense(input: ExpenseInput): NormalizedExpense {
     amountMinor: normalizeAmount(input.amountMinor),
     sourceId: normalizeRequiredText(input.sourceId, 'Source ID'),
     occurredAt: normalizeInstant(input.occurredAt),
+    category: normalizeOptionalText(input.category, 'Category'),
     description: normalizeOptionalText(input.description, 'Description'),
     paymentMethod: normalizeOptionalText(input.paymentMethod, 'Payment method'),
   };

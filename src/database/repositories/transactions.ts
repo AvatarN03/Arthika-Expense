@@ -12,6 +12,7 @@ export type Transaction = {
   direction: TransactionDirection;
   amountMinor: number;
   sourceId: string;
+  category: string | null;
   description: string | null;
   paymentMethod: string | null;
   occurredAt: string;
@@ -28,6 +29,7 @@ type BaseCreateTransaction = {
 };
 
 export type CreateExpense = BaseCreateTransaction & {
+  category?: string | null;
   description?: string | null;
   paymentMethod?: string | null;
 };
@@ -66,7 +68,17 @@ export type CreateEmiPayment = {
 export type ListTransactionOptions = {
   sourceId?: string;
   type?: TransactionType;
+  category?: string;
   limit?: number;
+};
+
+export type ListTransactionsByRangeOptions = {
+  fromIso?: string;
+  toIso?: string;
+  type?: TransactionType;
+  sourceId?: string;
+  category?: string;
+  includeVoided?: boolean;
 };
 
 export type TransactionLedgerEntry = {
@@ -81,6 +93,7 @@ type TransactionRow = {
   direction: TransactionDirection;
   amount_minor: number;
   source_id: string;
+  category: string | null;
   description: string | null;
   payment_method: string | null;
   occurred_at: string;
@@ -109,15 +122,14 @@ type NormalizedTransaction = {
   direction: TransactionDirection;
   amountMinor: number;
   sourceId: string;
+  category: string | null;
   description: string | null;
   paymentMethod: string | null;
   occurredAt: string;
 };
 
-
-
 const columns = [
-  'id', 'type', 'direction', 'amount_minor', 'source_id', 'description',
+  'id', 'type', 'direction', 'amount_minor', 'source_id', 'category', 'description',
   'payment_method', 'occurred_at', 'is_voided', 'transfer_id', 'created_at', 'updated_at',
 ].join(', ');
 
@@ -128,6 +140,7 @@ function fromRow(row: TransactionRow): Transaction {
     direction: row.direction,
     amountMinor: row.amount_minor,
     sourceId: row.source_id,
+    category: row.category ?? null,
     description: row.description,
     paymentMethod: row.payment_method,
     occurredAt: row.occurred_at,
@@ -225,11 +238,12 @@ async function insert(
     const timestamp = new Date().toISOString();
     const result = await session.runAsync(
       `INSERT INTO transactions
-        (type, direction, amount_minor, source_id, description, payment_method,
+        (type, direction, amount_minor, source_id, category, description, payment_method,
          occurred_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.type, input.direction, input.amountMinor, input.sourceId,
-      input.description, input.paymentMethod, input.occurredAt, timestamp, timestamp,
+      input.category, input.description, input.paymentMethod, input.occurredAt,
+      timestamp, timestamp,
     );
     const row = await session.getFirstAsync<TransactionRow>(
       `SELECT ${columns} FROM transactions WHERE rowid = ?`, result.lastInsertRowId,
@@ -249,6 +263,7 @@ export function createTransactionRepository(client: DatabaseClient) {
         direction: 'debit',
         amountMinor: expense.amountMinor,
         sourceId: expense.sourceId,
+        category: expense.category,
         description: expense.description,
         paymentMethod: expense.paymentMethod,
         occurredAt: expense.occurredAt,
@@ -264,6 +279,7 @@ export function createTransactionRepository(client: DatabaseClient) {
         ...base,
         type: 'adjustment',
         direction: input.direction,
+        category: null,
         description: normalizeRequiredText(input.description, 'Adjustment explanation'),
         paymentMethod: null,
       });
@@ -522,12 +538,56 @@ export function createTransactionRepository(client: DatabaseClient) {
         conditions.push('type = ?');
         parameters.push(options.type);
       }
+      if (options.category !== undefined) {
+        conditions.push('category = ?');
+        parameters.push(normalizeRequiredText(options.category, 'Category'));
+      }
       const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
       const rows = await client.withSession((session) => session.getAllAsync<TransactionRow>(
         `SELECT ${columns} FROM transactions${where}
          ORDER BY occurred_at DESC, created_at DESC, id DESC LIMIT ?`,
         ...parameters, limit,
       ));
+      return rows.map(fromRow);
+    },
+
+    async listByDateRange(options: ListTransactionsByRangeOptions = {}): Promise<Transaction[]> {
+      const conditions: string[] = [];
+      const parameters: (string | number)[] = [];
+      if (options.fromIso !== undefined) {
+        conditions.push('occurred_at >= ?');
+        parameters.push(normalizeInstant(options.fromIso));
+      }
+      if (options.toIso !== undefined) {
+        conditions.push('occurred_at < ?');
+        parameters.push(normalizeInstant(options.toIso));
+      }
+      if (options.sourceId !== undefined) {
+        conditions.push('source_id = ?');
+        parameters.push(normalizeRequiredText(options.sourceId, 'Source ID'));
+      }
+      if (options.type !== undefined) {
+        if (!['expense', 'transfer', 'adjustment'].includes(options.type)) {
+          throw new Error('Transaction type is invalid.');
+        }
+        conditions.push('type = ?');
+        parameters.push(options.type);
+      }
+      if (options.category !== undefined) {
+        conditions.push('category = ?');
+        parameters.push(normalizeRequiredText(options.category, 'Category'));
+      }
+      if (options.includeVoided === false) {
+        conditions.push('is_voided = 0');
+      }
+      const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+      const rows = await client.withSession((session) =>
+        session.getAllAsync<TransactionRow>(
+          `SELECT ${columns} FROM transactions${where}
+           ORDER BY occurred_at DESC, created_at DESC, id DESC`,
+          ...parameters,
+        ),
+      );
       return rows.map(fromRow);
     },
   };

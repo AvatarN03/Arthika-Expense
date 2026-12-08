@@ -45,6 +45,7 @@ function sampleBackupData() {
         direction: 'debit',
         amountMinor: 25000,
         sourceId: 'src-bank',
+        category: 'Bills',
         description: 'Laptop EMI',
         paymentMethod: 'UPI',
         occurredAt: ts,
@@ -59,6 +60,7 @@ function sampleBackupData() {
         direction: 'debit',
         amountMinor: 10000,
         sourceId: 'src-bank',
+        category: null,
         description: 'ATM withdrawal',
         paymentMethod: null,
         occurredAt: ts,
@@ -73,6 +75,7 @@ function sampleBackupData() {
         direction: 'credit',
         amountMinor: 10000,
         sourceId: 'src-cash',
+        category: null,
         description: 'ATM withdrawal',
         paymentMethod: null,
         occurredAt: ts,
@@ -87,6 +90,7 @@ function sampleBackupData() {
         direction: 'credit',
         amountMinor: 500,
         sourceId: 'src-cash',
+        category: null,
         description: 'Found change',
         paymentMethod: null,
         occurredAt: ts,
@@ -163,6 +167,13 @@ test('createBackupDocument, serializeBackupDocument, and parseAndValidateBackup 
   const json = serializeBackupDocument(doc);
   const parsed = parseAndValidateBackup(json);
   assert.deepEqual(parsed, doc);
+
+  // Older v8 backups omitted transaction.category; parsing should default it to null.
+  const legacyV8 = JSON.parse(json);
+  legacyV8.schemaVersion = 8;
+  delete legacyV8.data.transactions[0].category;
+  const parsedLegacy = parseAndValidateBackup(JSON.stringify(legacyV8));
+  assert.equal(parsedLegacy.data.transactions[0].category, null);
 });
 
 test('secret and security keys are stripped on export and rejected on import', () => {

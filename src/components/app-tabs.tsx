@@ -1,11 +1,11 @@
 import { NativeTabs } from 'expo-router/native-tabs';
 
 import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResolvedColorScheme } from '@/contexts/app-preferences-context';
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const scheme = useResolvedColorScheme();
+  const colors = Colors[scheme];
 
   // DatabaseProvider gates startup, so tabs only mount on the initialized client.
   return (

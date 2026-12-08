@@ -103,6 +103,21 @@ Do not replace a working scaffold without explanation and approval.
 6. Accessibility, reduced motion, performance, error-state checks.
 7. Release build and user-facing limitations.
 
+## Phase 11 — Functional gaps, theme, and persistence fixes
+
+1. Persisted theme override (`System` / `Light` / `Dark`), default display currency preference, and stray token cleanup.
+2. Persisted expense categories (with custom category support), editable expense date, and optional payment method input.
+3. Unified 30-day commitment horizon across Home/EMIs and Home Notification Bell + in-app Notification Centre.
+4. Home current-month spending summary, direct Update Balance picker, and upcoming EMI preview list.
+5. Activity search bar, date-range, category, and source filters with period summary totals.
+
+## Phase 12 — Visual redesign, charts, and screen polish
+
+1. Typography hierarchy scale, shared icon/badge primitives, and starter template file cleanup.
+2. Home screen redesign: uncluttered hero card, compact horizontal quick actions, and spending/source breakdown chart.
+3. Sources and Activity visual refresh with source/category icons, status badges, and breakdown chart.
+4. EMIs and Settings screen polish with consistent spacing, theme verification, and cross-viewport checks.
+
 ## Scope control
 
 Do not add AI, cloud sync, login, bank integration, shared expenses, or complex analytics to MVP unless the user changes scope.

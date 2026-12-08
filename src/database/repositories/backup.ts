@@ -37,6 +37,7 @@ type RawTransactionRow = {
   direction: BackupTransactionDirection;
   amount_minor: number;
   source_id: string;
+  category: string | null;
   description: string | null;
   payment_method: string | null;
   occurred_at: string;
@@ -120,8 +121,8 @@ export function createBackupRepository(client: DatabaseClient) {
              ORDER BY created_at ASC, id ASC`,
           ),
           session.getAllAsync<RawTransactionRow>(
-            `SELECT id, type, direction, amount_minor, source_id, description, payment_method,
-                    occurred_at, is_voided, transfer_id, created_at, updated_at
+            `SELECT id, type, direction, amount_minor, source_id, category, description,
+                    payment_method, occurred_at, is_voided, transfer_id, created_at, updated_at
              FROM transactions
              ORDER BY occurred_at ASC, created_at ASC, id ASC`,
           ),
@@ -166,6 +167,7 @@ export function createBackupRepository(client: DatabaseClient) {
           direction: row.direction,
           amountMinor: row.amount_minor,
           sourceId: row.source_id,
+          category: row.category ?? null,
           description: row.description,
           paymentMethod: row.payment_method,
           occurredAt: row.occurred_at,
@@ -288,14 +290,15 @@ export function createBackupRepository(client: DatabaseClient) {
         for (const tx of doc.data.transactions) {
           await session.runAsync(
             `INSERT INTO transactions
-               (id, type, direction, amount_minor, source_id, description, payment_method,
+               (id, type, direction, amount_minor, source_id, category, description, payment_method,
                 occurred_at, created_at, updated_at, is_voided, transfer_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             tx.id,
             tx.type,
             tx.direction,
             tx.amountMinor,
             tx.sourceId,
+            tx.category ?? null,
             tx.description,
             tx.paymentMethod,
             tx.occurredAt,

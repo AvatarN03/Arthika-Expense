@@ -15,15 +15,19 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { AmountDisplay } from "@/components/ui/amount-display";
+import { IconBadge } from "@/components/ui/app-icon";
+import { BreakdownBarChart } from "@/components/ui/breakdown-bar-chart";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
+import { StatusBadge, type StatusBadgeTone } from "@/components/ui/status-badge";
 import { EditEmi } from "@/components/emis/edit-emi";
 import { ShortfallWarningsCard } from "@/components/emis/shortfall-warnings-card";
 import { Spacing, Radii } from "@/constants/theme";
 import { useAppLock } from "@/contexts/app-lock-context";
+import { useAppPreferences } from "@/contexts/app-preferences-context";
 import { usePrivacy } from "@/contexts/privacy-context";
 import { useDatabase } from "@/database/database-provider";
 import {
@@ -48,11 +52,13 @@ import {
   type ReminderPreferences,
 } from "@/database/repositories/reminder-preferences";
 import { calculateTrackedBalances } from "@/domain/balance";
+import { buildBreakdownSegments } from "@/domain/chart-data";
 import {
   generateOccurrences,
   type EmiOccurrence,
 } from "@/domain/emi-occurrences";
 import {
+  DEFAULT_COMMITMENT_HORIZON_DAYS,
   addDaysToYyyyMmDd,
   calculateEmiCommitments,
   calculateSourceShortfalls,
@@ -76,14 +82,12 @@ import { syncAllRemindersFromData } from "@/services/reminder-sync";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const EMI_HORIZON_DAYS = 90;
-
 function localToday(): string {
   return new Date().toLocaleDateString("en-CA");
 }
 
 function horizonDate(): string {
-  return addDaysToYyyyMmDd(localToday(), EMI_HORIZON_DAYS);
+  return addDaysToYyyyMmDd(localToday(), DEFAULT_COMMITMENT_HORIZON_DAYS);
 }
 
 function formatDueDate(yyyyMmDd: string): string {
@@ -106,6 +110,7 @@ export default function EmisScreen() {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
   const { hasPin } = useAppLock();
+  const { defaultCurrency } = useAppPreferences();
   const { isPrivacyEnabled } = usePrivacy();
   const redactReminderAmounts = isPrivacyEnabled || hasPin;
   const client = useDatabase();
@@ -189,7 +194,7 @@ export default function EmisScreen() {
     [emiPayments],
   );
 
-  const { activeRows, pastRows, commitmentTotals, shortfalls } = useMemo(() => {
+  const { activeRows, pastRows, commitmentTotals, totalUnpaidCount, shortfalls } = useMemo(() => {
     const today = localToday();
     const horizon = horizonDate();
     const active: OccurrenceRow[] = [];
@@ -235,6 +240,7 @@ export default function EmisScreen() {
       activeRows: active,
       pastRows: past,
       commitmentTotals: commitments.totals,
+      totalUnpaidCount: commitments.totals.reduce((sum, item) => sum + item.unpaidOccurrenceCount, 0),
       shortfalls: calculateSourceShortfalls(balances.sources, commitments),
     };
   }, [schedules, paidKeys, sources, ledgerEntries]);
@@ -247,6 +253,21 @@ export default function EmisScreen() {
   const completedCount = useMemo(
     () => schedules.filter((s) => s.status === "completed").length,
     [schedules],
+  );
+  const chartCurrency = commitmentTotals[0]?.currencyCode ?? sources[0]?.currencyCode ?? defaultCurrency;
+  const emiBreakdownChart = useMemo(
+    () =>
+      buildBreakdownSegments(
+        activeRows
+          .filter((row) => row.schedule.status === "active" && row.schedule.currencyCode === chartCurrency)
+          .map((row) => ({
+            id: row.schedule.id,
+            label: row.schedule.name,
+            valueMinor: row.schedule.amountMinor,
+          })),
+        { maxSegments: 5 },
+      ),
+    [activeRows, chartCurrency],
   );
 
   async function handleSetStatus(id: string, status: EmiStatus) {
@@ -316,11 +337,11 @@ export default function EmisScreen() {
             </ThemedText>
           </View>
 
-          <Card style={styles.summaryCard}>
+          <Card variant="hero" style={styles.summaryCard}>
             {commitmentTotals.length === 0 ? (
               <AmountDisplay
                 label="Upcoming commitments"
-                amount={formatMinor(0, sources[0]?.currencyCode ?? "INR")}
+                amount={formatMinor(0, sources[0]?.currencyCode ?? defaultCurrency)}
                 size="compact"
               />
             ) : (
@@ -336,14 +357,23 @@ export default function EmisScreen() {
               ))
             )}
             <ThemedText type="small" themeColor="textSecondary">
-              Next {EMI_HORIZON_DAYS} days · {activeRows.length} occurrence{activeRows.length === 1 ? "" : "s"}
+              Next {DEFAULT_COMMITMENT_HORIZON_DAYS} days · {totalUnpaidCount} unpaid EMI{totalUnpaidCount === 1 ? "" : "s"}
             </ThemedText>
           </Card>
+
+          {emiBreakdownChart.segments.length > 0 && (
+            <BreakdownBarChart
+              title="30-day EMI split"
+              subtitle={chartCurrency}
+              segments={emiBreakdownChart.segments}
+              currencyCode={chartCurrency}
+            />
+          )}
 
           <ShortfallWarningsCard
             shortfalls={shortfalls}
             sourceNameById={sourceNameById}
-            horizonDays={EMI_HORIZON_DAYS}
+            horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
           />
 
           <View style={styles.actions}>
@@ -377,7 +407,7 @@ export default function EmisScreen() {
               <View style={styles.section}>
                 <SectionHeader
                   title="Active"
-                  subtitle="Due within 90 days"
+                  subtitle={`Due within ${DEFAULT_COMMITMENT_HORIZON_DAYS} days`}
                   accessory={
                     <ThemedText type="small" themeColor="textSecondary">
                       {isLoading ? "..." : activeRows.length}
@@ -494,10 +524,16 @@ export default function EmisScreen() {
 // ── Occurrence card ───────────────────────────────────────────────────────────
 
 function OccurrenceCard({ row, sourceName, onMarkPaid }: { row: OccurrenceRow; sourceName: string; onMarkPaid: (row: OccurrenceRow) => Promise<void> }) {
-  const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const { schedule, occurrence, status } = row;
   const [isMarking, setIsMarking] = useState(false);
+  const occurrenceTone: Record<OccurrenceStatus, StatusBadgeTone> = {
+    overdue: "destructive",
+    "due-today": "warning",
+    upcoming: "primary",
+    paid: "positive",
+    skipped: "neutral",
+  };
 
   async function handlePress() {
     if (isMarking) return;
@@ -512,21 +548,22 @@ function OccurrenceCard({ row, sourceName, onMarkPaid }: { row: OccurrenceRow; s
   return (
     <Card style={styles.emiCard}>
       <View style={styles.emiHeader}>
+        <IconBadge
+          name="calendar"
+          colorKey={occurrenceStatusColor[status] === "textSecondary" ? "primary" : occurrenceStatusColor[status]}
+        />
         <View style={styles.emiDetails}>
           <ThemedText type="smallBold">{schedule.name}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
             {sourceName} · #{occurrence.occurrenceNumber} · Due {formatDueDate(occurrence.dueDate)}
           </ThemedText>
         </View>
-        <View style={[styles.statusBadge, { backgroundColor: theme.backgroundElement }]}>
-          <ThemedText type="small" themeColor={occurrenceStatusColor[status]}>
-            {occurrenceStatusLabel[status]}
-          </ThemedText>
-        </View>
+        <StatusBadge label={occurrenceStatusLabel[status]} tone={occurrenceTone[status]} />
       </View>
       <View style={styles.emiFooter}>
         <ThemedText
           type="heading"
+          style={styles.tabularAmount}
           accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}>
           {formatAmount(schedule.amountMinor, schedule.currencyCode)}
         </ThemedText>
@@ -548,10 +585,9 @@ type ScheduleCardProps = {
 };
 
 function ScheduleCard({ schedule, sourceName, onEdit, onSetStatus }: ScheduleCardProps) {
-  const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const freqLabel: Record<string, string> = { monthly: "Monthly", weekly: "Weekly", quarterly: "Quarterly" };
-  const scheduleStatusColor: Record<EmiStatus, "textSecondary" | "primary" | "positive" | "warning"> = {
+  const scheduleStatusTone: Record<EmiStatus, StatusBadgeTone> = {
     active: "primary",
     paused: "warning",
     completed: "positive",
@@ -560,6 +596,7 @@ function ScheduleCard({ schedule, sourceName, onEdit, onSetStatus }: ScheduleCar
   return (
     <Card style={styles.scheduleCard}>
       <View style={styles.emiHeader}>
+        <IconBadge name="calendar" />
         <View style={styles.emiDetails}>
           <ThemedText type="smallBold">{schedule.name}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
@@ -570,15 +607,15 @@ function ScheduleCard({ schedule, sourceName, onEdit, onSetStatus }: ScheduleCar
             <ThemedText type="small" themeColor="textSecondary">{schedule.notes}</ThemedText>
           ) : null}
         </View>
-        <View style={[styles.statusBadge, { backgroundColor: theme.backgroundElement }]}>
-          <ThemedText type="small" themeColor={scheduleStatusColor[schedule.status]}>
-            {schedule.status.charAt(0).toUpperCase() + schedule.status.slice(1)}
-          </ThemedText>
-        </View>
+        <StatusBadge
+          label={schedule.status.charAt(0).toUpperCase() + schedule.status.slice(1)}
+          tone={scheduleStatusTone[schedule.status]}
+        />
       </View>
 
       <ThemedText
         type="heading"
+        style={styles.tabularAmount}
         accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}>
         {formatAmount(schedule.amountMinor, schedule.currencyCode)}
       </ThemedText>
@@ -762,7 +799,7 @@ const styles = StyleSheet.create({
   scheduleCard: { gap: Spacing.three },
   emiHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: Spacing.two },
   emiDetails: { flex: 1, gap: Spacing.half },
-  statusBadge: { paddingHorizontal: Spacing.two, paddingVertical: Spacing.one, borderRadius: Radii.small },
+  tabularAmount: { fontVariant: ["tabular-nums"] },
   emiFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: Spacing.two, flexWrap: "wrap" },
   scheduleActions: { flexDirection: "row", alignItems: "center", gap: Spacing.two, flexWrap: "wrap" },
   completeButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: Spacing.two },

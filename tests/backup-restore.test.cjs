@@ -44,7 +44,9 @@ test('restoreDocument replaces existing data atomically and survives close/reope
       sourceId: bank.id,
       amountMinor: 25000,
       occurredAt: '2026-12-01T10:00:00.000Z',
+      category: 'Food',
       description: 'Groceries',
+      paymentMethod: 'UPI',
     });
     await txRepo.voidTransaction(exp.id, 'Duplicate');
     await txRepo.createTransfer({
@@ -111,7 +113,7 @@ test('restoreDocument replaces existing data atomically and survives close/reope
     const summary = await createBackupRepository(targetClient).restoreDocument(exportedJson);
     assert.deepEqual(summary, {
       exportedAt: '2026-12-08T12:00:00.000Z',
-      schemaVersion: 8,
+      schemaVersion: 9,
       sourceCount: 2,
       transactionCount: 6, // 1 voided expense + 1 void reversal + 2 transfer + 1 rec adj + 1 emi expense
       reconciliationCount: 1,

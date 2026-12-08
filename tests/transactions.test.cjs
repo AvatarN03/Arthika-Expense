@@ -438,7 +438,7 @@ test("version one upgrades to transactions without changing existing sources", a
           db.getFirstAsync("PRAGMA user_version"),
         )
       ).user_version,
-      8,
+      9,
     );
     assert.deepEqual(await sources.getById(source.id), source);
     assert.deepEqual(await createTransactionRepository(client).list(), []);
@@ -511,5 +511,53 @@ test("transactions and historical source references survive a file reopen", asyn
       if (existsSync(filename + suffix)) unlinkSync(filename + suffix);
     }
     rmdirSync(directory);
+  }
+});
+
+test("listByDateRange filters by occurred_at bounds, type, category, and includeVoided", async () => {
+  const client = connect();
+  try {
+    await initializeDatabase(client, { enableWAL: false });
+    const sources = createMoneySourceRepository(client);
+    const transactions = createTransactionRepository(client);
+    const bank = await sources.create({
+      name: "Checking",
+      type: "bank",
+      openingBalanceMinor: 50000,
+      currencyCode: "INR",
+    });
+
+    await transactions.createExpense({
+      sourceId: bank.id,
+      amountMinor: 1200,
+      occurredAt: "2026-11-30T23:59:59.000Z",
+      category: "Food",
+    });
+    const inDec = await transactions.createExpense({
+      sourceId: bank.id,
+      amountMinor: 2500,
+      occurredAt: "2026-12-05T10:00:00.000Z",
+      category: "Food",
+    });
+    const voidedDec = await transactions.createExpense({
+      sourceId: bank.id,
+      amountMinor: 3000,
+      occurredAt: "2026-12-06T10:00:00.000Z",
+      category: "Shopping",
+    });
+    await transactions.voidTransaction(voidedDec.id, "Mistake");
+
+    const range = await transactions.listByDateRange({
+      fromIso: "2026-12-01T00:00:00.000Z",
+      toIso: "2027-01-01T00:00:00.000Z",
+      type: "expense",
+      includeVoided: false,
+    });
+    assert.deepEqual(range.map((item) => item.id), [inDec.id]);
+
+    const allFood = await transactions.listByDateRange({ category: "Food" });
+    assert.equal(allFood.length, 2);
+  } finally {
+    await client.close();
   }
 });

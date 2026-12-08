@@ -18,12 +18,16 @@ import { UpdateBalance } from "@/components/sources/update-balance";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { AmountDisplay } from "@/components/ui/amount-display";
+import { IconBadge } from "@/components/ui/app-icon";
+import { BreakdownBarChart } from "@/components/ui/breakdown-bar-chart";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { SectionHeader } from "@/components/ui/section-header";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Radii, Spacing } from "@/constants/theme";
+import { useAppPreferences } from "@/contexts/app-preferences-context";
 import { usePrivacy } from "@/contexts/privacy-context";
 import { useDatabase } from "@/database/database-provider";
 import {
@@ -37,6 +41,7 @@ import {
     type TransactionLedgerEntry,
 } from "@/database/repositories/transactions";
 import { calculateTrackedBalances } from "@/domain/balance";
+import { buildBreakdownSegments } from "@/domain/chart-data";
 import { useTheme } from "@/hooks/use-theme";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { formatMinor, parseMajorToMinor } from "@/lib/money";
@@ -50,6 +55,7 @@ const typeLabel: Record<MoneySourceType, string> = {
 export default function SourcesScreen() {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
+  const { defaultCurrency } = useAppPreferences();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const sourceRepository = useMemo(
@@ -142,6 +148,23 @@ export default function SourcesScreen() {
 
   const visible = showArchived ? sources : activeSources;
   const activeCount = activeSources.length;
+  const chartCurrency = activeSources[0]?.currencyCode ?? defaultCurrency;
+  const typeMixChart = useMemo(
+    () =>
+      buildBreakdownSegments(
+        activeSources
+          .filter((source) => source.currencyCode === chartCurrency)
+          .map((source) => ({
+            id: source.type,
+            label: typeLabel[source.type],
+            valueMinor:
+              balanceById.get(source.id)?.balanceMinor ??
+              source.openingBalanceMinor,
+          })),
+        { maxSegments: 3 },
+      ),
+    [activeSources, balanceById, chartCurrency],
+  );
 
   function refresh() {
     setIsLoading(true);
@@ -205,7 +228,7 @@ export default function SourcesScreen() {
             </Card>
           ) : (
             <>
-              <Card style={styles.totalCard}>
+              <Card variant="hero" style={styles.totalCard}>
                 {activeBalances.totals.length === 0 ? (
                   <AmountDisplay label="Total tracked balance" amount="—" />
                 ) : (
@@ -227,6 +250,15 @@ export default function SourcesScreen() {
                     : `Across ${activeCount} active source${activeCount === 1 ? "" : "s"}`}
                 </ThemedText>
               </Card>
+
+              {typeMixChart.segments.length > 0 && (
+                <BreakdownBarChart
+                  title="Allocation by source type"
+                  subtitle={chartCurrency}
+                  segments={typeMixChart.segments}
+                  currencyCode={chartCurrency}
+                />
+              )}
 
               <View style={styles.actions}>
                 <Button
@@ -281,39 +313,21 @@ export default function SourcesScreen() {
 
                       return (
                         <Card key={source.id} style={styles.sourceCard}>
-                          <View style={styles.sourceRow}>
-                            <View
-                              style={[
-                                styles.typeBadge,
-                                { backgroundColor: theme.backgroundElement },
-                              ]}
-                            >
-                              <ThemedText type="smallBold" themeColor="primary">
-                                {typeLabel[source.type]}
-                              </ThemedText>
-                            </View>
-                            {source.isArchived && (
-                              <View
-                                style={[
-                                  styles.archivedBadge,
-                                  { borderColor: theme.border },
-                                ]}
-                              >
-                                <ThemedText
-                                  type="small"
-                                  themeColor="textSecondary"
-                                >
-                                  Archived
-                                </ThemedText>
-                              </View>
-                            )}
-                          </View>
-
                           <View style={styles.sourceBody}>
+                            <IconBadge name={source.type} size={40} />
                             <View style={styles.sourceDetails}>
-                              <ThemedText type="smallBold">
-                                {source.name}
-                              </ThemedText>
+                              <View style={styles.sourceRow}>
+                                <ThemedText type="smallBold">
+                                  {source.name}
+                                </ThemedText>
+                                <StatusBadge
+                                  label={typeLabel[source.type]}
+                                  tone="primary"
+                                />
+                                {source.isArchived && (
+                                  <StatusBadge label="Archived" tone="neutral" />
+                                )}
+                              </View>
                               <ThemedText
                                 type="small"
                                 themeColor="textSecondary"
@@ -323,6 +337,7 @@ export default function SourcesScreen() {
                             </View>
                             <ThemedText
                               type="heading"
+                              style={styles.tabularAmount}
                               accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}
                             >
                               {formatAmount(balanceMinor, source.currencyCode)}
@@ -465,10 +480,11 @@ type AddSourceFormProps = {
 
 function AddSourceForm({ onClose, onSave }: AddSourceFormProps) {
   const theme = useTheme();
+  const { defaultCurrency } = useAppPreferences();
   const [name, setName] = useState("");
   const [type, setType] = useState<MoneySourceType>("bank");
   const [balance, setBalance] = useState("");
-  const [currency, setCurrency] = useState("INR");
+  const [currency, setCurrency] = useState(defaultCurrency);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
@@ -500,7 +516,7 @@ function AddSourceForm({ onClose, onSave }: AddSourceFormProps) {
 
     const currencyCode = currency.trim().toUpperCase();
     if (!/^[A-Z]{3}$/.test(currencyCode)) {
-      setError("Use a three-letter currency code such as INR.");
+      setError(`Use a three-letter currency code such as ${defaultCurrency}.`);
       return;
     }
 
@@ -646,13 +662,13 @@ function AddSourceForm({ onClose, onSave }: AddSourceFormProps) {
                 setError(null);
               }}
               editable={!isSaving}
-              placeholder="INR"
+              placeholder={defaultCurrency}
               autoCapitalize="characters"
               maxLength={3}
               accessibilityLabel="Currency code"
             />
             <ThemedText type="small" themeColor="textSecondary">
-              Three letters, for example INR.
+              Three letters, for example {defaultCurrency}.
             </ThemedText>
           </View>
 
@@ -705,24 +721,14 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     flexWrap: "wrap",
   },
-  typeBadge: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    borderRadius: Radii.small,
-  },
-  archivedBadge: {
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    borderRadius: Radii.small,
-    borderWidth: 1,
-  },
   sourceBody: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: Spacing.two,
+    gap: Spacing.three,
   },
   sourceDetails: { flex: 1, gap: Spacing.half },
+  tabularAmount: { fontVariant: ["tabular-nums"] },
   sourceActions: {
     flexDirection: "row",
     alignItems: "center",

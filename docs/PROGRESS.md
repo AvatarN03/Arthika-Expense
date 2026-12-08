@@ -1,6 +1,59 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 10.7 release build configuration and user-facing limitations
+## Latest checkpoint: Phase 12 visual redesign, charts, and screen polish (12.1–12.4)
+
+- **12.1**: Scaled `ThemedText` hierarchy (`title` `48px` → `28px`, `subtitle` `32px` → `20px`, `heading` `22px` → `18px`), refined `Card` variants (`default` / `hero` / `subtle` with subtle borders), added shared `AppIcon` / `IconBadge` (`src/components/ui/app-icon.tsx`), `StatusBadge` (`src/components/ui/status-badge.tsx`), `BreakdownBarChart` (`src/components/ui/breakdown-bar-chart.tsx`) + pure `buildBreakdownSegments` (`src/domain/chart-data.ts`), and removed unused starter template files.
+- **12.2**: Redesigned `HomeScreen` (`src/app/index.tsx`) with an uncluttered **Hero Balance Card** (Tracked balance + Available (30d) + Spent this month), compact 3-column horizontal icon **Quick Actions**, visual **Insights** charts (Spending by category + Money across sources), and icon/badge-enriched Commitments, Sources, and Activity cards.
+- **12.3**: Refreshed `Sources` (`src/app/sources.tsx`) and `Activity` (`src/app/activity.tsx`) with `hero` summary cards, visual breakdown charts (Allocation by source type & Filtered spending split), `IconBadge`s, `StatusBadge`s, and tabular amounts.
+- **12.4**: Polished `EMIs` (`src/app/emis.tsx`), `Settings` (`src/app/settings.tsx`), and `NotificationCentreModal` with shared `IconBadge` / `StatusBadge` primitives, a 30-day EMI share chart, and clean Settings row icons/dividers.
+- Added `tests/chart-data.test.cjs` to `npm run test:domain` and verified with `npm test`, `npx tsc --noEmit`, `npx expo lint`, and `npx expo export --platform android --max-workers 1`.
+
+## Previous checkpoint: Phase 11.5 Activity search, multi-filters, and period summary (historical)
+
+- Added `src/domain/activity-filter.ts` (`resolveActivityDateBounds`, `filterActivityTransactions`, `summarizeActivityTransactions`) supporting keyword search across descriptions, categories, payment methods, source names, and amounts alongside type, date-range (`All time`, `This month`, `Last 7 days`, `Last 30 days`, custom `YYYY-MM-DD`), category (including custom categories & `Uncategorized`), and money-source filters.
+- Upgraded `ActivityScreen` (`src/app/activity.tsx`) to query full local history via `transactionRepository.listByDateRange({})`, compute currency-safe filtered period expense summaries (excluding voided entries, transfers, and adjustments), and surface an expandable filter bar with quick **Reset**.
+- Added `tests/activity-filter.test.cjs` to `npm run test:domain` and verified with `npm test`, `npx tsc --noEmit`, and `npx expo lint`.
+- Phase 11 (Functional gaps, theme, and persistence fixes) is now complete; ready for Phase 12 (Visual redesign, charts, and screen polish).
+
+## Previous checkpoint: Phase 11.4 Home spending summary, upcoming EMI preview, and direct balance picker (historical)
+
+- Added `src/domain/spending-summary.ts` (`localMonthBounds`, `calculateMonthlySpendingTotals`, `listUpcomingEmiPreview`) computing per-currency current-month expenses (excluding transfers, adjustments, and voided items) and prioritizing up to 4 upcoming EMI commitments within 30 days.
+- Added unbounded `transactionRepository.listByDateRange` in `src/database/repositories/transactions.ts` so monthly spending totals remain exact regardless of activity row limits.
+- Created `UpdateBalancePickerModal` (`src/components/sources/update-balance-picker-modal.tsx`) so tapping **Update balance** on Home lets users pick any active source and immediately open `CashReconciliation` (for cash) or `UpdateBalance` (for bank/wallet) without leaving Home.
+- Updated `HomeScreen` (`src/app/index.tsx`) to display the **Spent in <Month>** card, **Upcoming commitments** preview rows with **View all** → `/emis`, and the direct **Update balance** modal.
+- Added `tests/spending-summary.test.cjs` and `listByDateRange` SQLite test in `tests/transactions.test.cjs`; verified with `npm test`, `npx tsc --noEmit`, and `npx expo lint`.
+- Next proposed subtask: Phase 11.5 Activity search bar, date-range, category, and source filters with period summary totals.
+
+## Previous checkpoint: Phase 11.3 unified 30-day commitment horizon and Notification Centre (historical)
+
+- Aligned `src/app/emis.tsx` commitment summary, shortfall warnings, and active occurrence horizon to `DEFAULT_COMMITMENT_HORIZON_DAYS` (30 days) matching Home so upcoming commitments and occurrence counts never contradict across tabs.
+- Added pure `buildNotificationCentreItems` domain builder (`src/domain/notification-centre.ts`) aggregating 30-day source shortfalls, overdue / due-today / 7-day upcoming EMI instalments, and native reminder permission notices.
+- Added `NotificationCentreModal` (`src/components/notifications/notification-centre-modal.tsx`) respecting `useReducedMotion` and Privacy Mode masking, with one-tap deep navigation to `/sources`, `/emis`, or `/settings`.
+- Wired a Notification Bell icon with live alert badge beside the Privacy toggle in `HomeScreen` (`src/app/index.tsx`).
+- Added `tests/notification-centre.test.cjs` to `npm run test:domain` and verified with `npm test`, `npx tsc --noEmit`, and `npx expo lint`.
+- Next proposed subtask: Phase 11.4 Home current-month spending summary, direct Update Balance picker, and upcoming EMI preview list.
+
+## Previous checkpoint: Phase 11.2 persisted & custom expense categories, editable date, and payment method (historical)
+
+- Added migration `009-expense-categories.ts` (`PRAGMA user_version = 9`) adding `transactions.category` and index `transactions_category_occurred`.
+- Added `src/database/repositories/category-preferences.ts` persisting custom categories under `app_settings` (`expenses.custom_categories`) with deduplication, validation, and built-in category merging.
+- Updated `src/domain/expense.ts` (`category`, `localDateString`, `buildExpenseOccurredAt`), `src/database/repositories/transactions.ts` (`category` read/write and `category` list filter), `src/domain/backup.ts`, and `src/database/repositories/backup.ts` (`SUPPORTED_BACKUP_SCHEMA_VERSION = 9`, keeping backward compatibility with v8 backups).
+- Updated `AddExpenseForm` with persisted + inline `+ Custom` category creation, `Today` / `Yesterday` presets + `YYYY-MM-DD` date editing, and `UPI` / `Card` / `Cash` / `Bank transfer` presets + custom payment method input.
+- Updated `ExpenseDetailModal`, `ActivityScreen`, and `HomeScreen` to surface category, formatted occurred date/time, and payment method.
+- Added `tests/category-preferences.test.cjs`, expanded `tests/expense.test.cjs` & `tests/backup-format.test.cjs`, and verified with `npm test`, `npx tsc --noEmit`, and `npx expo lint`.
+- Next proposed subtask: Phase 11.3 unified 30-day commitment horizon across Home/EMIs and Home Notification Bell + Notification Centre.
+
+## Previous checkpoint: Phase 11.1 persisted theme override, default currency, and token cleanup (historical)
+
+- Committed all Phase 10 changes locally (`deee060`, not pushed) and expanded `docs/ROADMAP.md` with **Phase 11** (11.1–11.5) and **Phase 12** (12.1–12.4).
+- Added `src/database/repositories/display-preferences.ts` persisting `appearance.theme` (`system` / `light` / `dark`) and `appearance.currency` (`INR`, `USD`, `EUR`, `GBP`, `AED`, `SGD`, or any valid 3-letter ISO currency code) in `app_settings`.
+- Added `src/contexts/app-preferences-context.tsx` (`AppPreferencesProvider`, `useAppPreferences`, `useResolvedColorScheme`) and wired `useTheme()`, `_layout.tsx` (`ThemeProvider`, `StatusBar`, `DatabaseProvider` → `AppPreferencesProvider` → `AppLockProvider`), `AppTabs`, `LockScreen`, `HomeScreen`, and `WebBadge` so theme overrides apply across the whole app including lock screens.
+- Replaced static Appearance rows in `src/app/settings.tsx` with interactive **Theme** and **Default currency** selectors, called `refreshPreferences()` on backup restore, and wired `defaultCurrency` fallbacks across `AddSourceForm`, `HomeScreen`, `ActivityScreen`, `EMIs`, `AddExpenseForm`, `TransferForm`, and `ExpenseDetailModal`.
+- Cleaned up hardcoded `#3c87f7` on `ThemedText` `linkPrimary` so it uses semantic `theme.primary`.
+- Added `tests/display-preferences.test.cjs` to `npm run test:database` and verified with `npm test`, `npx tsc --noEmit`, and `npx expo lint`.
+- Next proposed subtask: Phase 11.2 persisted expense categories, custom categories, editable expense date, and payment method support.
+
+## Previous checkpoint: Phase 10.7 release build configuration and user-facing limitations (historical)
 
 - Configured release app identifiers (`android.package` and `ios.bundleIdentifier` set to `com.arthika.expense` in `app.json`) and created `eas.json` with `development`, `preview` (internal APK), and `production` (Android AAB / iOS store) build profiles (`appVersionSource: "local"`).
 - Added `AboutLimitationsModal` (`src/components/settings/about-limitations-modal.tsx`) using `useReducedMotion` and wired **Settings → About** (`src/app/settings.tsx`) with live app version via `expo-constants` and a **Local data & limitations** modal explaining offline SQLite storage/data-loss risk, manual balances, fixed EMIs, unencrypted JSON backup scope (excluding lock secrets), and mobile vs. web differences.

@@ -9,7 +9,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
 import { Spacing } from '@/constants/theme';
 import type { PinLength } from '@/domain/app-lock';
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResolvedColorScheme } from '@/contexts/app-preferences-context';
 import type { BiometricAuthOutcome } from '@/services/biometrics';
 
 type LockScreenProps = {
@@ -27,7 +27,7 @@ export function LockScreen({
   onVerifyPin,
   onUnlockWithBiometrics,
 }: LockScreenProps) {
-  const scheme = useColorScheme();
+  const scheme = useResolvedColorScheme();
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);

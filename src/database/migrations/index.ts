@@ -7,6 +7,7 @@ import { createReconciliations } from "./005-reconciliations";
 import { createEmiSchedules } from "./006-emi-schedules";
 import { createEmiPayments } from "./007-emi-payments";
 import { createAppSettings } from "./008-app-settings";
+import { addExpenseCategory } from "./009-expense-categories";
 
 export type Migration = {
   version: number;
@@ -23,6 +24,7 @@ export const migrations: readonly Migration[] = [
   { version: 6, name: "emi-schedules", up: createEmiSchedules },
   { version: 7, name: "emi-payments", up: createEmiPayments },
   { version: 8, name: "app-settings", up: createAppSettings },
+  { version: 9, name: "expense-categories", up: addExpenseCategory },
 ];
 
 export async function migrateDatabase(

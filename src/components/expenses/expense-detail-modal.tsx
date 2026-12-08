@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Radii, Spacing } from '@/constants/theme';
+import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
@@ -26,9 +27,22 @@ type ExpenseDetailModalProps = {
   onVoided: () => void;
 };
 
+function formatOccurredDateTime(occurredAt: string): string {
+  const date = new Date(occurredAt);
+  if (Number.isNaN(date.getTime())) return occurredAt;
+  return date.toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function ExpenseDetailModal({ transactionId, onClose, onVoided }: ExpenseDetailModalProps) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
+  const { defaultCurrency } = useAppPreferences();
   const { isPrivacyEnabled, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createTransactionRepository(client), [client]);
@@ -80,7 +94,7 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
     }
   }
 
-  const currency = source?.currencyCode ?? 'INR';
+  const currency = source?.currencyCode ?? defaultCurrency;
   const amountLabel = transaction
     ? formatSignedAmount(
         transaction.amountMinor,
@@ -153,6 +167,14 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
                     <ThemedText type="small" themeColor="textSecondary">Type</ThemedText>
                     <ThemedText type="smallBold">{transaction.type}</ThemedText>
                   </View>
+                  {(transaction.category || transaction.type === 'expense') && (
+                    <View style={styles.detailRow}>
+                      <ThemedText type="small" themeColor="textSecondary">Category</ThemedText>
+                      <ThemedText type="smallBold">
+                        {transaction.category ?? 'Uncategorized'}
+                      </ThemedText>
+                    </View>
+                  )}
                   {source && (
                     <View style={styles.detailRow}>
                       <ThemedText type="small" themeColor="textSecondary">Source</ThemedText>
@@ -165,7 +187,9 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
                   </View>
                   <View style={styles.detailRow}>
                     <ThemedText type="small" themeColor="textSecondary">Occurred at</ThemedText>
-                    <ThemedText type="smallBold">{transaction.occurredAt}</ThemedText>
+                    <ThemedText type="smallBold">
+                      {formatOccurredDateTime(transaction.occurredAt)}
+                    </ThemedText>
                   </View>
                   <View style={styles.detailRow}>
                     <ThemedText type="small" themeColor="textSecondary">Status</ThemedText>
