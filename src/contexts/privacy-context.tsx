@@ -24,6 +24,7 @@ export type PrivacyContextValue = {
   privacyError: string | null;
   setPrivacyEnabled: (enabled: boolean) => void;
   togglePrivacy: () => void;
+  refreshPrivacy: () => Promise<boolean>;
   formatAmount: (minor: number, currencyCode: string) => string;
   formatSignedAmount: (minor: number, currencyCode: string, sign?: string) => string;
 };
@@ -113,6 +114,14 @@ export function PrivacyProvider({
     applyAndPersist(!currentRef.current);
   }, [applyAndPersist]);
 
+  const refreshPrivacy = useCallback(async (): Promise<boolean> => {
+    const persisted = await repository.get();
+    currentRef.current = persisted;
+    setIsPrivacyEnabled(persisted);
+    setPrivacyError(null);
+    return persisted;
+  }, [repository]);
+
   const formatAmount = useCallback(
     (minor: number, currencyCode: string) =>
       formatDisplayMinor(minor, currencyCode, isPrivacyEnabled),
@@ -132,6 +141,7 @@ export function PrivacyProvider({
       privacyError,
       setPrivacyEnabled,
       togglePrivacy,
+      refreshPrivacy,
       formatAmount,
       formatSignedAmount,
     }),
@@ -141,6 +151,7 @@ export function PrivacyProvider({
       privacyError,
       setPrivacyEnabled,
       togglePrivacy,
+      refreshPrivacy,
       formatAmount,
       formatSignedAmount,
     ],

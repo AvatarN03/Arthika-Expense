@@ -6,6 +6,7 @@ const {
   formatDisplayMinor,
   formatMinor,
   formatSignedDisplayMinor,
+  getCurrencySymbol,
   parseMajorToMinor,
 } = require('../src/lib/money.ts');
 
@@ -74,4 +75,11 @@ test('formatSignedDisplayMinor includes sign only when unmasked', () => {
   assert.equal(formatSignedDisplayMinor(50000, 'INR', '−', true), MASKED_AMOUNT);
   assert.equal(formatSignedDisplayMinor(50000, 'INR', '+', true), MASKED_AMOUNT);
   assert.equal(formatSignedDisplayMinor(50000, 'INR', '', false), formatMinor(50000, 'INR'));
+});
+
+test('getCurrencySymbol returns a display symbol and validates currency codes', () => {
+  assert.equal(getCurrencySymbol('INR'), '₹');
+  assert.equal(getCurrencySymbol('EUR'), '€');
+  assert.throws(() => getCurrencySymbol('inr'));
+  assert.throws(() => getCurrencySymbol('IN'));
 });

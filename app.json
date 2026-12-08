@@ -8,9 +8,11 @@
     "scheme": "arthikaexpense",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.arthika.expense",
       "icon": "./assets/images/arthika-app-icon.png"
     },
     "android": {
+      "package": "com.arthika.expense",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/arthika-symbol-color.png",
@@ -39,7 +41,8 @@
         {
           "faceIDPermission": "Allow ARTHIKA to unlock with Face ID."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

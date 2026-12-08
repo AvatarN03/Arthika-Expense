@@ -1,6 +1,141 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 9.6 review sensitive information exposure
+## Latest checkpoint: Phase 10.7 release build configuration and user-facing limitations
+
+- Configured release app identifiers (`android.package` and `ios.bundleIdentifier` set to `com.arthika.expense` in `app.json`) and created `eas.json` with `development`, `preview` (internal APK), and `production` (Android AAB / iOS store) build profiles (`appVersionSource: "local"`).
+- Added `AboutLimitationsModal` (`src/components/settings/about-limitations-modal.tsx`) using `useReducedMotion` and wired **Settings → About** (`src/app/settings.tsx`) with live app version via `expo-constants` and a **Local data & limitations** modal explaining offline SQLite storage/data-loss risk, manual balances, fixed EMIs, unencrypted JSON backup scope (excluding lock secrets), and mobile vs. web differences.
+- Updated `README.md` with EAS release build instructions (`npx eas-cli@latest build`, `npx expo export --platform android`) and MVP scope/limitation documentation.
+- Verified with `npx expo export --platform android`, `npm test` (191 tests: 49 database + 142 domain/helper), `npx tsc --noEmit`, and `npx expo lint` (with `EXPO_NO_TELEMETRY=1`).
+- Roadmap status: All Phase 0–10 subtasks are complete locally; remote cloud `eas build` / physical-device release QA remains optional when publishing binaries.
+
+## Previous checkpoint: Phase 10.6 accessibility, reduced motion, performance, error-state checks (historical)
+
+- Added `useReducedMotion` hook (`src/hooks/use-reduced-motion.ts`) reading
+  `AccessibilityInfo.isReduceMotionEnabled()` and listening to
+  `'reduceMotionChanged'`, and applied `animationType={reducedMotion ? 'none' : 'slide'}`
+  across all 10 `<Modal>` presentations (`src/app/index.tsx`, `sources.tsx`,
+  `emis.tsx`, `ExpenseDetailModal`, `PinSetupModal`, `RestoreConfirmationModal`).
+- Upgraded compact touch targets (filter/settings chips, `View all` links,
+  Home recent activity rows, `Try again` and `Show completed` controls) to
+  at least `44dp` height with explicit `accessibilityRole="button"` where
+  missing.
+- Added consistent initial `ActivityIndicator` loading cards on Home
+  (`src/app/index.tsx`) and Activity (`src/app/activity.tsx`) matching Sources
+  and EMIs.
+- Memoized repository creation with `useMemo` inside `EditEmi`,
+  `UpdateBalance`, `CashReconciliation`, and `ReconciliationHistory`.
+- Existing 191 tests (49 database + 142 domain/helper), TypeScript
+  (`tsc --noEmit`), and Expo ESLint pass with 0 warnings.
+- Next proposed subtask: Phase 10.7 release build and user-facing limitations,
+  after review.
+
+## Previous checkpoint: Phase 10.5 end-to-end review of core flows (historical)
+
+- Switched Sources (`src/app/sources.tsx`) and Activity (`src/app/activity.tsx`)
+  to `useFocusEffect` so balances and transaction lists stay fresh when
+  switching tabs after Home actions, EMI payments, or backup Restore.
+- Wired Home (`src/app/index.tsx`) **Update balance** quick action and
+  **View all** links (`Money sources` → Sources, `Recent activity` → Activity)
+  via `router.push(...)`, and conditionally mounted `AddExpenseForm` /
+  `TransferForm` inside their `<Modal>` containers so forms reset cleanly on
+  reopen.
+- Made Activity rows tappable to open `ExpenseDetailModal`
+  (`src/components/expenses/expense-detail-modal.tsx`) and updated
+  `ExpenseDetailModal` to load and display the transaction's source name and
+  actual `currencyCode` instead of hardcoding `'INR'`.
+- Added `getCurrencySymbol(currencyCode)` in `src/lib/money.ts` and wired it
+  into `AddExpenseForm` and `TransferForm` so amount inputs reflect the
+  selected source's currency symbol.
+- Added 1 unit test in `tests/money.test.cjs` (191 total tests: 49 database +
+  142 domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass with 0
+  warnings.
+- Next proposed subtask: Phase 10.6 accessibility, reduced motion, performance,
+  error-state checks, after review.
+
+## Previous checkpoint: Phase 10.4 overwrite confirmation and safe import (historical)
+
+- Added `refreshPrivacy()` to `PrivacyProvider` (`src/contexts/privacy-context.tsx`)
+  so restoring a backup immediately updates in-memory Privacy Mode from
+  SQLite without rewriting it.
+- Built `RestoreConfirmationModal` (`src/components/settings/restore-confirmation-modal.tsx`)
+  displaying filename, export timestamp, record counts (`moneySources`,
+  `transactions`, `reconciliations`, `emiSchedules`, `emiPayments`), an explicit
+  overwrite warning (noting PIN/biometric/auto-lock settings are preserved),
+  double-submit guards, and **Replace and restore** / **Cancel** actions.
+- Wired **Settings → Data → Restore** (`src/app/settings.tsx`) to pick and
+  validate `.json` backups via `backupImportService.pickAndValidateBackup()`,
+  open `RestoreConfirmationModal` only on valid selections, execute
+  `backupRepository.restoreDocument()`, refresh Privacy Mode and reminder
+  preferences, and re-sync OS reminder notifications.
+- Existing 190 tests (49 database + 141 domain/helper), TypeScript
+  (`tsc --noEmit`), and Expo ESLint pass.
+- Next proposed subtask: Phase 10.5 end-to-end review of core flows, after
+  review.
+
+## Previous checkpoint: Phase 10.3 validate and restore (historical)
+
+- Added `BackupSummary` and `summarizeBackupDocument` to `src/domain/backup.ts`.
+- Added `createBackupRepository(client).restoreDocument()` in
+  `src/database/repositories/backup.ts`: validates the input document/JSON
+  first, checks `doc.schemaVersion <= PRAGMA user_version`, deletes child
+  tables before parent tables, and re-inserts all six tables inside one atomic
+  `client.transaction` (keeping `SecureStore` PIN/biometric/auto-lock data
+  untouched).
+- Added `createBackupImportService` (`src/services/backup-import-core.ts`) and
+  `backupImportService` (`src/services/backup-import.ts`) using SDK 58
+  `File.pickFileAsync` on mobile and `<input type="file">` on web to pick,
+  read, and validate `.json` backups before returning `{ document, summary }`.
+- Added 3 tests in `tests/backup-restore.test.cjs` registered under
+  `test:database` in `package.json` covering atomic replacement, close/reopen
+  persistence, mid-transaction rollback, and import-service validation (190
+  total tests: 49 database + 141 domain/helper); TypeScript (`tsc --noEmit`)
+  and Expo ESLint pass.
+- Next proposed subtask: Phase 10.4 overwrite confirmation and safe import,
+  after review.
+
+## Previous checkpoint: Phase 10.2 export (historical)
+
+- Installed SDK 58-compatible `expo-file-system` (`~58.0.16`) and
+  `expo-sharing` (`~58.0.24`) via `npx expo install` (`expo-sharing` config
+  plugin added to `app.json`).
+- Added `createBackupRepository(client).exportDocument()` in
+  `src/database/repositories/backup.ts` to read `PRAGMA user_version` and all
+  six tables inside a single transaction, returning a validated
+  `BackupDocumentV1` with disallowed security keys stripped.
+- Added `createBackupExportService` (`src/services/backup-export-core.ts`) and
+  `backupExportService` (`src/services/backup-export.ts`) using SDK 58
+  `File`/`Paths.cache` + `Sharing.shareAsync` on mobile (with a safe local-file
+  fallback when sharing is unavailable) and a browser `Blob` JSON download on
+  web.
+- Wired **Settings → Data → Backup** (`src/app/settings.tsx`) with loading
+  state, export result/error feedback, and a note explaining that backups are
+  unencrypted JSON and exclude PIN, biometric, and auto-lock settings.
+- Added 2 tests in `tests/backup-export.test.cjs` registered under
+  `test:database` in `package.json` (187 total tests: 46 database + 141
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 10.3 validate and restore, after review.
+
+## Previous checkpoint: Phase 10.1 define versioned backup format (historical)
+
+- Added the pure versioned backup schema and validator in
+  `src/domain/backup.ts` (`BACKUP_FORMAT = 'arthika-backup'`,
+  `BACKUP_FORMAT_VERSION = 1`, `SUPPORTED_BACKUP_SCHEMA_VERSION = 8`,
+  `RESTORE_POLICY = 'replace-all'`).
+- Defined `BackupDocumentV1` / `BackupDataV1` covering `moneySources`,
+  `transactions`, `reconciliations`, `emiSchedules`, `emiPayments`, and
+  `appSettings` while preserving IDs and relationships.
+- Added `isBlockedBackupSettingKey`, `sanitizeAppSettingsForBackup`,
+  `createBackupDocument`, `serializeBackupDocument`, `validateBackupDocument`,
+  and `parseAndValidateBackup` to enforce SQLite field constraints, duplicate-ID
+  checks, transfer debit/credit pairing, reconciliation consistency, cross-table
+  foreign keys, and exclusion of PIN/biometric/security secrets.
+- Documented the v1 backup format and replace-all policy in `docs/DATABASE.md`.
+- Added 4 unit tests in `tests/backup-format.test.cjs` registered under
+  `test:domain` in `package.json` (185 total tests: 44 database + 141
+  domain/helper); TypeScript (`tsc --noEmit`) and Expo ESLint pass.
+- Next proposed subtask: Phase 10.2 export, after review.
+
+## Previous checkpoint: Phase 9.6 review sensitive information exposure (historical)
 
 - Audited screen masking, console logging, error strings, `SecureStore` vs
   `app_settings` separation, and OS notification payloads.

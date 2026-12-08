@@ -19,7 +19,7 @@ import { createMoneySourceRepository, type MoneySource } from '@/database/reposi
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import { validateTransfer } from '@/domain/transfer';
 import { useTheme } from '@/hooks/use-theme';
-import { parseMajorToMinor } from '@/lib/money';
+import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -116,6 +116,9 @@ export function TransferForm({ onClose }: TransferFormProps) {
     }
   }
 
+  const selectedSource = sources.find((s) => s.id === fromId) ?? sources[0];
+  const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? 'INR');
+
   return (
     <SafeAreaProvider style={{ backgroundColor: theme.background }}>
       <SafeAreaView style={styles.screen}>
@@ -148,7 +151,7 @@ export function TransferForm({ onClose }: TransferFormProps) {
             <Card style={styles.amountCard}>
               <ThemedText type="label" themeColor="textSecondary">Amount</ThemedText>
               <View style={styles.amountRow}>
-                <ThemedText type="amount">₹</ThemedText>
+                <ThemedText type="amount">{currencySymbol}</ThemedText>
                 <TextInput
                   value={amount}
                   onChangeText={(value) => { setAmount(value); resetDirtyState(); }}

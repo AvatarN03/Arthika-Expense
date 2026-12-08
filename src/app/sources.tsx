@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
@@ -37,6 +38,7 @@ import {
 } from "@/database/repositories/transactions";
 import { calculateTrackedBalances } from "@/domain/balance";
 import { useTheme } from "@/hooks/use-theme";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { formatMinor, parseMajorToMinor } from "@/lib/money";
 
 const typeLabel: Record<MoneySourceType, string> = {
@@ -47,6 +49,7 @@ const typeLabel: Record<MoneySourceType, string> = {
 
 export default function SourcesScreen() {
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const sourceRepository = useMemo(
@@ -68,39 +71,45 @@ export default function SourcesScreen() {
   const [showArchived, setShowArchived] = useState(false);
   const [isAddVisible, setAddVisible] = useState(false);
   const [pendingArchiveId, setPendingArchiveId] = useState<string | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
   const [updateTargetId, setUpdateTargetId] = useState<string | null>(null);
   const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadSourcesData = useCallback(
+    (isCancelled?: () => boolean) => {
+      return Promise.all([
+        transactionRepository.listLedgerEntries(),
+        sourceRepository.list({ includeArchived: true }),
+      ])
+        .then(([entries, sourceList]) => {
+          if (isCancelled?.()) return;
+          setSources(sourceList);
+          setLedgerEntries(entries);
+          setLoadError(null);
+        })
+        .catch((cause: unknown) => {
+          if (isCancelled?.()) return;
+          setLoadError(
+            cause instanceof Error
+              ? cause.message
+              : "Unable to load money sources.",
+          );
+        })
+        .finally(() => {
+          if (!isCancelled?.()) setIsLoading(false);
+        });
+    },
+    [sourceRepository, transactionRepository],
+  );
 
-    Promise.all([
-      transactionRepository.listLedgerEntries(),
-      sourceRepository.list({ includeArchived: true }),
-    ])
-      .then(([entries, sourceList]) => {
-        if (!active) return;
-        setSources(sourceList);
-        setLedgerEntries(entries);
-        setLoadError(null);
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setLoadError(
-          cause instanceof Error
-            ? cause.message
-            : "Unable to load money sources.",
-        );
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [sourceRepository, transactionRepository, refreshKey]);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadSourcesData(() => !active);
+      return () => {
+        active = false;
+      };
+    }, [loadSourcesData]),
+  );
 
   const balances = useMemo(
     () => calculateTrackedBalances(sources, ledgerEntries),
@@ -137,7 +146,7 @@ export default function SourcesScreen() {
   function refresh() {
     setIsLoading(true);
     setLoadError(null);
-    setRefreshKey((value) => value + 1);
+    void loadSourcesData();
   }
 
   async function handleArchive(id: string) {
@@ -373,7 +382,7 @@ export default function SourcesScreen() {
 
       <Modal
         visible={isAddVisible}
-        animationType="slide"
+        animationType={reducedMotion ? "none" : "slide"}
         presentationStyle="pageSheet"
         onRequestClose={() => setAddVisible(false)}
       >
@@ -387,7 +396,7 @@ export default function SourcesScreen() {
 
       <Modal
         visible={updateTarget !== null}
-        animationType="slide"
+        animationType={reducedMotion ? "none" : "slide"}
         presentationStyle="pageSheet"
         onRequestClose={() => setUpdateTargetId(null)}
       >
@@ -432,7 +441,7 @@ export default function SourcesScreen() {
 
       <Modal
         visible={historyTarget !== null}
-        animationType="slide"
+        animationType={reducedMotion ? "none" : "slide"}
         presentationStyle="pageSheet"
         onRequestClose={() => setHistoryTargetId(null)}
       >

@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -38,6 +38,7 @@ import {
   emiOccurrenceKey,
 } from '@/domain/emi-commitments';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMinor } from '@/lib/money';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
@@ -73,6 +74,7 @@ export default function HomeScreen() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const scheme = useColorScheme();
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const { hasPin } = useAppLock();
   const { isPrivacyEnabled, togglePrivacy, formatAmount, formatSignedAmount } = usePrivacy();
   const redactReminderAmounts = isPrivacyEnabled || hasPin;
@@ -235,7 +237,16 @@ export default function HomeScreen() {
             </ThemedText>
           </View>
 
-          {loadError ? (
+          {isLoading && sources.length === 0 && recent.length === 0 ? (
+            <Card style={styles.messageCard}>
+              <View style={styles.loadingRow}>
+                <ActivityIndicator color={theme.primary} />
+                <ThemedText type="small" themeColor="textSecondary">
+                  Loading your money…
+                </ThemedText>
+              </View>
+            </Card>
+          ) : loadError ? (
             <Card style={styles.messageCard}>
               <ThemedText themeColor="destructive" accessibilityRole="alert">
                 {loadError}
@@ -320,11 +331,26 @@ export default function HomeScreen() {
               <View style={styles.actions}>
                 <Button label="Add expense" onPress={() => setAddExpenseVisible(true)} />
                 <Button label="Transfer" variant="secondary" onPress={() => setTransferVisible(true)} />
-                <Button label="Update balance" variant="ghost" disabled />
+                <Button
+                  label="Update balance"
+                  variant="ghost"
+                  onPress={() => router.push('/sources')}
+                />
               </View>
 
               <View style={styles.section}>
-                <SectionHeader title="Money sources" accessory={<ThemedText type="link">View all</ThemedText>} />
+                <SectionHeader
+                  title="Money sources"
+                  accessory={
+                    <Pressable
+                      onPress={() => router.push('/sources')}
+                      accessibilityRole="button"
+                      accessibilityLabel="View all money sources"
+                      style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
+                      <ThemedText type="link">View all</ThemedText>
+                    </Pressable>
+                  }
+                />
                 {sources.length === 0 ? (
                   <Card>
                     <ThemedText type="small" themeColor="textSecondary">
@@ -363,7 +389,18 @@ export default function HomeScreen() {
               </View>
 
               <View style={styles.section}>
-                <SectionHeader title="Recent activity" accessory={<ThemedText type="link">View all</ThemedText>} />
+                <SectionHeader
+                  title="Recent activity"
+                  accessory={
+                    <Pressable
+                      onPress={() => router.push('/activity')}
+                      accessibilityRole="button"
+                      accessibilityLabel="View all activity"
+                      style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
+                      <ThemedText type="link">View all</ThemedText>
+                    </Pressable>
+                  }
+                />
                 {recent.length === 0 ? (
                   <Card>
                     <ThemedText type="small" themeColor="textSecondary">
@@ -376,7 +413,8 @@ export default function HomeScreen() {
                       <Pressable
                         key={activity.id}
                         onPress={() => setDetailId(activity.id)}
-                        style={styles.listRow}>
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.listRow, pressed && styles.pressed]}>
                         <View style={styles.rowDetails}>
                           <ThemedText type="smallBold">
                             {activity.description ?? (activity.type === 'expense' ? 'Expense' : 'Adjustment')}
@@ -405,17 +443,19 @@ export default function HomeScreen() {
       </SafeAreaView>
       <Modal
         visible={isAddExpenseVisible}
-        animationType="slide"
+        animationType={reducedMotion ? 'none' : 'slide'}
         presentationStyle="pageSheet"
         onRequestClose={handleSheetClose}>
-        <AddExpenseForm onClose={handleSheetClose} />
+        {isAddExpenseVisible && <AddExpenseForm onClose={handleSheetClose} />}
       </Modal>
       <Modal
         visible={isTransferVisible}
-        animationType="slide"
+        animationType={reducedMotion ? 'none' : 'slide'}
         presentationStyle="pageSheet"
         onRequestClose={() => { setTransferVisible(false); refresh(); }}>
-        <TransferForm onClose={() => { setTransferVisible(false); refresh(); }} />
+        {isTransferVisible && (
+          <TransferForm onClose={() => { setTransferVisible(false); refresh(); }} />
+        )}
       </Modal>
       <ExpenseDetailModal
         key={detailId ?? 'none'}
@@ -450,6 +490,8 @@ const styles = StyleSheet.create({
   logo: { width: 156, height: 40 },
   greeting: { gap: Spacing.one },
   messageCard: { gap: Spacing.three, alignItems: 'flex-start' },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  linkButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.one },
   balanceCard: { gap: Spacing.two },
   summaryRow: { flexDirection: 'row', gap: Spacing.two },
   stacked: { flexDirection: 'column' },
@@ -461,6 +503,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
+    minHeight: 44,
     paddingVertical: Spacing.two,
   },
   rowDetails: { flex: 1 },

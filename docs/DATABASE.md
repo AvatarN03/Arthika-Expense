@@ -106,12 +106,13 @@ transfer write.
 
 ## 5. Backup format
 
-- Include schema version.
-- Include all records needed to restore, preserving IDs and relationships.
-- Validate before import.
-- Use atomic/staged import.
-- Exclude secrets such as PIN verification material.
-- Define replace vs merge policy; do not guess.
+Implemented in [backup.ts](../src/domain/backup.ts) (`format: 'arthika-backup'`, `formatVersion: 1`, `schemaVersion: 8`):
+
+- Include `format`, `formatVersion`, `schemaVersion` (`PRAGMA user_version`), and `exportedAt` (24-char UTC ISO timestamp).
+- Include all local database records needed to restore (`moneySources`, `transactions`, `reconciliations`, `emiSchedules`, `emiPayments`, `appSettings`), preserving IDs and relationships.
+- Validate envelope, field constraints, duplicate IDs, and cross-table foreign keys/transfer pairing before import.
+- Restore policy: **replace-all** inside a single atomic SQLite transaction (never merge into existing records), after explicit user overwrite confirmation.
+- Exclude secrets such as PIN verification material, biometric settings, and auto-lock settings (`SecureStore` is never exported, and disallowed security keys are filtered/rejected).
 - Version format for future migrations.
 
 ## 6. Sequence

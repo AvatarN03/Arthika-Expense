@@ -19,7 +19,7 @@ import { createMoneySourceRepository, type MoneySource } from '@/database/reposi
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import { validateExpense } from '@/domain/expense';
 import { useTheme } from '@/hooks/use-theme';
-import { parseMajorToMinor } from '@/lib/money';
+import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -110,6 +110,9 @@ export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
     }
   }
 
+  const selectedSource = sources.find((s) => s.id === sourceId) ?? sources[0];
+  const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? 'INR');
+
   return (
     <SafeAreaProvider style={{ backgroundColor: theme.background }}>
       <SafeAreaView style={styles.screen}>
@@ -146,7 +149,7 @@ export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
                 Amount
               </ThemedText>
               <View style={styles.amountRow}>
-                <ThemedText type="amount">₹</ThemedText>
+                <ThemedText type="amount">{currencySymbol}</ThemedText>
                 <TextInput
                   value={amount}
                   onChangeText={(value) => {

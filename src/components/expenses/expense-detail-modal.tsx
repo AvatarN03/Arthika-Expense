@@ -13,8 +13,10 @@ import { Card } from '@/components/ui/card';
 import { Radii, Spacing } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
+import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
 import { createTransactionRepository, type Transaction } from '@/database/repositories/transactions';
 import { useTheme } from '@/hooks/use-theme';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 import { ThemedText } from '../themed-text';
 
@@ -26,11 +28,14 @@ type ExpenseDetailModalProps = {
 
 export function ExpenseDetailModal({ transactionId, onClose, onVoided }: ExpenseDetailModalProps) {
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const { isPrivacyEnabled, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createTransactionRepository(client), [client]);
+  const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
 
   const [transaction, setTransaction] = useState<Transaction | null>(null);
+  const [source, setSource] = useState<MoneySource | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isVoiding, setIsVoiding] = useState(false);
@@ -39,9 +44,16 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
     if (!transactionId) return;
     let active = true;
     repository.getById(transactionId)
-      .then((found) => {
+      .then(async (found) => {
         if (!active) return;
         setTransaction(found);
+        if (found) {
+          const foundSource = await sourceRepository.getById(found.sourceId).catch(() => null);
+          if (!active) return;
+          setSource(foundSource);
+        } else {
+          setSource(null);
+        }
         setError(null);
         setIsLoading(false);
       })
@@ -51,7 +63,7 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
         setIsLoading(false);
       });
     return () => { active = false; };
-  }, [repository, transactionId]);
+  }, [repository, sourceRepository, transactionId]);
 
   async function handleVoid() {
     if (!transaction || isVoiding) return;
@@ -68,7 +80,7 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
     }
   }
 
-  const currency = 'INR';
+  const currency = source?.currencyCode ?? 'INR';
   const amountLabel = transaction
     ? formatSignedAmount(
         transaction.amountMinor,
@@ -80,7 +92,7 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
   return (
     <Modal
       visible={transactionId !== null}
-      animationType="slide"
+      animationType={reducedMotion ? 'none' : 'slide'}
       presentationStyle="pageSheet"
       onRequestClose={onClose}>
       {transactionId !== null && (
@@ -141,6 +153,12 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
                     <ThemedText type="small" themeColor="textSecondary">Type</ThemedText>
                     <ThemedText type="smallBold">{transaction.type}</ThemedText>
                   </View>
+                  {source && (
+                    <View style={styles.detailRow}>
+                      <ThemedText type="small" themeColor="textSecondary">Source</ThemedText>
+                      <ThemedText type="smallBold">{source.name}</ThemedText>
+                    </View>
+                  )}
                   <View style={styles.detailRow}>
                     <ThemedText type="small" themeColor="textSecondary">Direction</ThemedText>
                     <ThemedText type="smallBold">{transaction.direction}</ThemedText>

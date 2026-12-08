@@ -66,17 +66,25 @@ The app foundation and database infrastructure are implemented.
 - Optional biometric unlock (`expo-local-authentication`) where supported and enrolled, with automatic PIN fallback
 - Configurable auto-lock timeout (`Immediately`, `30 seconds`, `1 minute`, `5 minutes`), `AppState` background/resume re-locking, background privacy shield, and manual **Lock now** in Settings
 - Lock-screen notification amount redaction for EMI and shortfall alerts whenever Privacy Mode or App Lock is active
+- Versioned JSON backup export (`arthika-backup` v1) from Settings via `expo-file-system` / `expo-sharing` on mobile and browser download on web, excluding PIN/biometric/auto-lock secrets
+- Validated backup import and atomic replace-all restore from Settings with explicit overwrite confirmation (`RestoreConfirmationModal`) and post-restore privacy/reminder refresh
 - Database-backed Sources screen for listing, creating, and archiving sources
-- Database-backed Home screen with live balances and recent activity
-- Database-backed Activity screen with basic type filters
-- Money input parsing and display formatting helpers
-- Node/real-SQLite and domain tests plus web SQLite smoke checks
+- Database-backed Home screen with live balances, quick **Update balance** action, and recent activity
+- Database-backed Activity screen with type filters and detail inspection (`ExpenseDetailModal` with source currency)
+- Accessibility and motion support (`useReducedMotion` across modals, 44dp+ interactive targets, loading feedback)
+- Release build configuration (`app.json` identifiers `com.arthika.expense` and `eas.json` profiles) and in-app **About → Local data & limitations** disclosure (`AboutLimitationsModal`)
+- Money input parsing and display formatting helpers (`getCurrencySymbol`, masked/unmasked formatting)
+- Node/real-SQLite and domain tests plus local Metro production export verification
 
-### In progress or not yet implemented
+### MVP scope & known limitations
 
-- Backup and restore
+- **Local-only storage**: All data resides in device SQLite (`arthika.db`). There is no cloud account or multi-device sync; uninstalling or wiping device storage erases unbacked-up data.
+- **Manual tracking**: Balances reflect expenses, transfers, EMIs, and reconciliation adjustments entered by hand—never live bank feeds or automatic card imports.
+- **Fixed EMIs**: Recurring EMIs model fixed scheduled installments without variable interest amortization or automatic bank debits.
+- **Backup security scope**: Exported `arthika-backup` v1 JSON files are unencrypted and exclude PIN hashes, biometric settings, and auto-lock secrets, which stay bound to the device's secure storage.
+- **Web vs. mobile**: Browser preview uses a separate local database and lacks native `SecureStore`, biometric hardware unlock, and local notification scheduling.
 
-Sources, Home, Activity, EMIs, privacy mode, PIN/biometric app lock, auto-lock timing, notification redaction, and reminder preferences in Settings now read and write local/secure storage: Add Expense, Transfer, reconciliation, EMI payments, privacy mode, PIN/biometric app lock, and reminder settings persist locally. Backup and restore in Settings still contains placeholder UI.
+All planned Phase 0–10 MVP features are implemented locally. Cloud EAS builds (`eas build`) and physical-device release smoke testing remain to be run when publishing store/internal binaries.
 
 For the detailed product scope, see [PRD](docs/PRD.md) and [functional requirements](docs/FEATURES.md). For implementation status, see [progress](docs/PROGRESS.md) and [roadmap](docs/ROADMAP.md).
 
@@ -155,11 +163,23 @@ SQLite web requires cross-origin isolation. The project configures the required 
 
 Use browser DevTools device emulation to review mobile widths, especially 320, 390, and 768 pixels.
 
+### Release builds (EAS)
+
+The project defines `com.arthika.expense` (`ios.bundleIdentifier` and `android.package` in [app.json](app.json)) and `development`, `preview`, and `production` profiles in [eas.json](eas.json):
+
+```bash
+# Local production Metro bundle sanity check
+npx expo export --platform android
+
+# Cloud builds via Expo Application Services (requires Expo account auth)
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform android --profile production
+npx eas-cli@latest build --platform ios --profile production
+```
+
 ## Native verification
 
-Android and iOS behavior should be verified with Expo Go, an emulator, or a development build after database and native-feature changes.
-
-Native verification is currently outstanding. Node.js and browser SQLite checks verify much of the foundation, but they do not establish native restart behavior, mobile keyboard behavior, safe areas, tab icons, or back navigation.
+Android and iOS behavior should be verified with Expo Go (excluding native modules requiring custom dev builds), an emulator, or an EAS development/preview build after database and native-feature changes.
 
 ## Database
 
@@ -181,9 +201,9 @@ Database details and access rules are documented in [src/database/README.md](src
 
 ## Privacy and data ownership
 
-ARTHIKA is local-first and displays manually tracked money, not live bank balances. Privacy mode and app lock are part of the planned MVP but are not implemented yet.
+ARTHIKA is local-first and displays manually tracked money, not live bank balances. Privacy mode, PIN/biometric app lock, auto-lock timeouts, notification redaction, and Settings **Local data & limitations** disclosure are implemented in the MVP.
 
-Until a backup system is added, users should understand that local data may be lost if the app is uninstalled or the device is lost or reset.
+Because there is no cloud sync, users should periodically export JSON backups from **Settings → Backup & Restore** to protect against device loss or uninstall, and store exported files securely since backup JSON is unencrypted (while PIN/biometric secrets remain local to each device).
 
 ## Brand assets
 

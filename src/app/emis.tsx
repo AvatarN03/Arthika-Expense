@@ -65,6 +65,7 @@ import {
   type OccurrenceStatus,
 } from "@/domain/emi-status";
 import { formatMinor, parseMajorToMinor } from "@/lib/money";
+import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useTheme } from "@/hooks/use-theme";
 import {
   cancelEmiOccurrenceReminders,
@@ -103,6 +104,7 @@ type OccurrenceRow = {
 
 export default function EmisScreen() {
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const { hasPin } = useAppLock();
   const { isPrivacyEnabled } = usePrivacy();
   const redactReminderAmounts = isPrivacyEnabled || hasPin;
@@ -362,7 +364,10 @@ export default function EmisScreen() {
           ) : loadError ? (
             <Card style={styles.messageCard}>
               <ThemedText themeColor="destructive" accessibilityRole="alert">{loadError}</ThemedText>
-              <Pressable onPress={refresh} accessibilityRole="button">
+              <Pressable
+                onPress={refresh}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.toggleButton, pressed && styles.pressed]}>
                 <ThemedText type="smallBold" themeColor="primary">Try again</ThemedText>
               </Pressable>
             </Card>
@@ -422,7 +427,7 @@ export default function EmisScreen() {
                       <Pressable
                         onPress={() => setShowCompleted((v) => !v)}
                         accessibilityRole="button"
-                        style={({ pressed }) => [pressed && styles.pressed]}>
+                        style={({ pressed }) => [styles.toggleButton, pressed && styles.pressed]}>
                         <ThemedText type="small" themeColor="primary">
                           {showCompleted ? "Hide completed" : `Show completed (${completedCount})`}
                         </ThemedText>
@@ -452,14 +457,14 @@ export default function EmisScreen() {
       </SafeAreaView>
 
       {/* Add modal */}
-      <Modal visible={isAddVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAddVisible(false)}>
+      <Modal visible={isAddVisible} animationType={reducedMotion ? "none" : "slide"} presentationStyle="pageSheet" onRequestClose={() => setAddVisible(false)}>
         {isAddVisible && (
           <AddEmiForm sources={sources} onClose={() => setAddVisible(false)} onSave={handleCreate} />
         )}
       </Modal>
 
       {/* Edit modal */}
-      <Modal visible={editTarget !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEditTargetId(null)}>
+      <Modal visible={editTarget !== null} animationType={reducedMotion ? "none" : "slide"} presentationStyle="pageSheet" onRequestClose={() => setEditTargetId(null)}>
         {editTarget && (
           <EditEmi
             schedule={editTarget}
@@ -761,6 +766,7 @@ const styles = StyleSheet.create({
   emiFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: Spacing.two, flexWrap: "wrap" },
   scheduleActions: { flexDirection: "row", alignItems: "center", gap: Spacing.two, flexWrap: "wrap" },
   completeButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: Spacing.two },
+  toggleButton: { minHeight: 44, justifyContent: "center" },
   modalScreen: { flex: 1 },
   modalContent: { width: "100%", maxWidth: 600, alignSelf: "center", gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
   modalHeader: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: Spacing.two },

@@ -55,6 +55,21 @@ export function formatMinor(minor: number, currencyCode: string): string {
 }
 
 /**
+ * Resolves the display currency symbol (e.g. `₹`, `$`, `€`) for a validated
+ * 3-letter ISO currency code, falling back to the code itself.
+ */
+export function getCurrencySymbol(currencyCode: string): string {
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new Error('Currency code must be three uppercase letters.');
+  }
+  const parts = new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency: currencyCode,
+  }).formatToParts(0);
+  return parts.find((part) => part.type === 'currency')?.value ?? currencyCode;
+}
+
+/**
  * Format minor units for display, returning a consistent mask when privacy
  * mode is active so hidden values never reach rendered UI text.
  */

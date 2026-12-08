@@ -5,7 +5,7 @@
  * and any note attached to the reconciliation. Opens from the source card in the
  * Sources screen.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
     ActivityIndicator,
     Pressable,
@@ -56,7 +56,7 @@ export function ReconciliationHistory({
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
-  const repository = createReconciliationRepository(client);
+  const repository = useMemo(() => createReconciliationRepository(client), [client]);
 
   const [records, setRecords] = useState<Reconciliation[]>([]);
   const [isLoading, setIsLoading] = useState(true);

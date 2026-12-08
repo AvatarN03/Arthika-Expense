@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { ExpenseDetailModal } from "@/components/expenses/expense-detail-modal";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { AmountDisplay } from "@/components/ui/amount-display";
@@ -108,38 +110,47 @@ export default function ActivityScreen() {
   const [activeFilter, setActiveFilter] = useState<"all" | TransactionType>(
     "all",
   );
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [detailId, setDetailId] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      transactionRepository.list({ limit: 100 }),
-      sourceRepository.list({ includeArchived: true }),
-    ])
-      .then(([list, sourceList]) => {
-        if (!active) return;
-        setTransactions(list);
-        setSources(sourceList);
-        setLoadError(null);
-      })
-      .catch((cause: unknown) => {
-        if (!active) return;
-        setLoadError(
-          cause instanceof Error ? cause.message : "Unable to load activity.",
-        );
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [transactionRepository, sourceRepository, refreshKey]);
+  const loadActivityData = useCallback(
+    (isCancelled?: () => boolean) => {
+      return Promise.all([
+        transactionRepository.list({ limit: 100 }),
+        sourceRepository.list({ includeArchived: true }),
+      ])
+        .then(([list, sourceList]) => {
+          if (isCancelled?.()) return;
+          setTransactions(list);
+          setSources(sourceList);
+          setLoadError(null);
+        })
+        .catch((cause: unknown) => {
+          if (isCancelled?.()) return;
+          setLoadError(
+            cause instanceof Error ? cause.message : "Unable to load activity.",
+          );
+        })
+        .finally(() => {
+          if (!isCancelled?.()) setIsLoading(false);
+        });
+    },
+    [transactionRepository, sourceRepository],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadActivityData(() => !active);
+      return () => {
+        active = false;
+      };
+    }, [loadActivityData]),
+  );
 
   function refresh() {
     setIsLoading(true);
     setLoadError(null);
-    setRefreshKey((value) => value + 1);
+    void loadActivityData();
   }
 
   const currencyById = useMemo(
@@ -259,12 +270,25 @@ export default function ActivityScreen() {
             })}
           </View>
 
-          {loadError ? (
+          {isLoading && transactions.length === 0 ? (
+            <Card style={styles.messageCard}>
+              <View style={styles.loadingRow}>
+                <ActivityIndicator color={theme.primary} />
+                <ThemedText type="small" themeColor="textSecondary">
+                  Loading activity…
+                </ThemedText>
+              </View>
+            </Card>
+          ) : loadError ? (
             <Card style={styles.messageCard}>
               <ThemedText themeColor="destructive" accessibilityRole="alert">
                 {loadError}
               </ThemedText>
-              <Pressable onPress={refresh} accessibilityRole="button">
+              <Pressable
+                onPress={refresh}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+              >
                 <ThemedText type="smallBold" themeColor="primary">
                   Try again
                 </ThemedText>
@@ -299,14 +323,17 @@ export default function ActivityScreen() {
                         ? `${sourceNameById.get(pair.from) ?? pair.from} → ${sourceNameById.get(pair.to) ?? pair.to}`
                         : null;
                     return (
-                      <View
+                      <Pressable
                         key={item.id}
-                        style={[
+                        onPress={() => setDetailId(item.id)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
                           styles.row,
                           index < visible.length - 1 && {
                             borderBottomWidth: 1,
                             borderBottomColor: theme.border,
                           },
+                          pressed && styles.pressed,
                         ]}
                       >
                         <View style={styles.rowLeft}>
@@ -354,7 +381,7 @@ export default function ActivityScreen() {
                             item.direction === "debit" ? "−" : "+",
                           )}
                         </ThemedText>
-                      </View>
+                      </Pressable>
                     );
                   })}
                 </Card>
@@ -363,6 +390,12 @@ export default function ActivityScreen() {
           )}
         </ScrollView>
       </SafeAreaView>
+      <ExpenseDetailModal
+        key={detailId ?? "none"}
+        transactionId={detailId}
+        onClose={() => setDetailId(null)}
+        onVoided={refresh}
+      />
     </ThemedView>
   );
 }
@@ -380,9 +413,11 @@ const styles = StyleSheet.create({
   header: { gap: Spacing.one },
   summaryCard: { gap: Spacing.two },
   messageCard: { gap: Spacing.three, alignItems: "flex-start" },
+  loadingRow: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
+  retryButton: { minHeight: 44, justifyContent: "center" },
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: Spacing.two },
   filterChip: {
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: "center",
     borderWidth: 1,
     borderRadius: Radii.pill,
@@ -397,6 +432,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: Spacing.two,
+    minHeight: 56,
     padding: Spacing.three,
   },
   rowLeft: {

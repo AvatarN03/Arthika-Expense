@@ -8,6 +8,7 @@
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-device": "~58.0.5",
+    "expo-file-system": "~58.0.16",
     "expo-font": "~58.0.12",
     "expo-glass-effect": "~58.0.5",
     "expo-image": "~58.0.18",
@@ -16,6 +17,7 @@
     "expo-notifications": "~58.1.11",
     "expo-router": "~58.0.31",
     "expo-secure-store": "~58.0.3",
+    "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.14",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
@@ -47,8 +49,8 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:database && npm run test:domain",
-    "test:database": "node --test tests/database.test.cjs tests/money-sources.test.cjs tests/transactions.test.cjs tests/persistence.test.cjs tests/reconciliations.test.cjs tests/emi-schedules.test.cjs tests/emi-payments.test.cjs tests/reminder-preferences.test.cjs tests/privacy-preferences.test.cjs",
-    "test:domain": "node --test tests/balance.test.cjs tests/money.test.cjs tests/expense.test.cjs tests/correction.test.cjs tests/transfer.test.cjs tests/reconciliation.test.cjs tests/emi-occurrences.test.cjs tests/emi-status.test.cjs tests/emi-commitments.test.cjs tests/emi-reminders.test.cjs tests/shortfall-reminders.test.cjs tests/notifications-service.test.cjs tests/app-lock.test.cjs tests/biometrics.test.cjs"
+    "test:database": "node --test tests/database.test.cjs tests/money-sources.test.cjs tests/transactions.test.cjs tests/persistence.test.cjs tests/reconciliations.test.cjs tests/emi-schedules.test.cjs tests/emi-payments.test.cjs tests/reminder-preferences.test.cjs tests/privacy-preferences.test.cjs tests/backup-export.test.cjs tests/backup-restore.test.cjs",
+    "test:domain": "node --test tests/balance.test.cjs tests/money.test.cjs tests/expense.test.cjs tests/correction.test.cjs tests/transfer.test.cjs tests/reconciliation.test.cjs tests/emi-occurrences.test.cjs tests/emi-status.test.cjs tests/emi-commitments.test.cjs tests/emi-reminders.test.cjs tests/shortfall-reminders.test.cjs tests/notifications-service.test.cjs tests/app-lock.test.cjs tests/biometrics.test.cjs tests/backup-format.test.cjs"
   },
   "private": true
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -35,7 +35,7 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
-  const repository = createEmiScheduleRepository(client);
+  const repository = useMemo(() => createEmiScheduleRepository(client), [client]);
 
   const [name, setName] = useState(schedule.name);
   const [amount, setAmount] = useState((schedule.amountMinor / 100).toFixed(2));

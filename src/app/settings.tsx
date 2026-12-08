@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -10,6 +11,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PinSetupModal, type PinFlowMode } from '@/components/security/pin-setup-modal';
+import { AboutLimitationsModal } from '@/components/settings/about-limitations-modal';
+import { RestoreConfirmationModal } from '@/components/settings/restore-confirmation-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Card } from '@/components/ui/card';
@@ -23,6 +26,7 @@ import {
   type AutoLockPolicy,
 } from '@/domain/app-lock';
 import { useDatabase } from '@/database/database-provider';
+import { createBackupRepository } from '@/database/repositories/backup';
 import { createEmiScheduleRepository } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository } from '@/database/repositories/money-sources';
 import {
@@ -34,6 +38,11 @@ import {
 } from '@/database/repositories/reminder-preferences';
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import { useTheme } from '@/hooks/use-theme';
+import { backupExportService } from '@/services/backup-export';
+import {
+  backupImportService,
+  type BackupImportSelection,
+} from '@/services/backup-import';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 import {
   notificationService,
@@ -103,11 +112,12 @@ export default function SettingsScreen() {
   const theme = useTheme();
   const client = useDatabase();
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const backupRepository = useMemo(() => createBackupRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
 
-  const { isPrivacyEnabled, privacyError, setPrivacyEnabled } = usePrivacy();
+  const { isPrivacyEnabled, privacyError, setPrivacyEnabled, refreshPrivacy } = usePrivacy();
   const {
     isSupported: isAppLockSupported,
     hasPin,
@@ -125,6 +135,7 @@ export default function SettingsScreen() {
     refreshBiometricStatus,
   } = useAppLock();
   const [pinFlowMode, setPinFlowMode] = useState<PinFlowMode | null>(null);
+  const [isAboutVisible, setIsAboutVisible] = useState(false);
   const [isUpdatingBiometrics, setIsUpdatingBiometrics] = useState(false);
   const [isUpdatingAutoLock, setIsUpdatingAutoLock] = useState(false);
   const [securityFeedback, setSecurityFeedback] = useState<string | null>(null);
@@ -134,6 +145,17 @@ export default function SettingsScreen() {
   const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState | null>(null);
   const [notificationFeedback, setNotificationFeedback] = useState<string | null>(null);
   const [isTestingNotification, setIsTestingNotification] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isPickingBackup, setIsPickingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<
+    Extract<BackupImportSelection, { canceled: false }> | null
+  >(null);
+  const [restoreModalError, setRestoreModalError] = useState<string | null>(null);
+  const [backupFeedback, setBackupFeedback] = useState<{
+    tone: 'positive' | 'destructive';
+    text: string;
+  } | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -266,6 +288,73 @@ export default function SettingsScreen() {
       );
     } finally {
       setIsTestingNotification(false);
+    }
+  }
+
+  async function handleExportBackup() {
+    if (isExportingBackup || isPickingBackup || isRestoringBackup) return;
+    setIsExportingBackup(true);
+    setBackupFeedback(null);
+    try {
+      const doc = await backupRepository.exportDocument();
+      const result = await backupExportService.exportBackup(doc);
+      setBackupFeedback({ tone: 'positive', text: result.message });
+    } catch (cause: unknown) {
+      setBackupFeedback({
+        tone: 'destructive',
+        text: cause instanceof Error ? cause.message : 'Unable to export backup.',
+      });
+    } finally {
+      setIsExportingBackup(false);
+    }
+  }
+
+  async function handleStartRestore() {
+    if (isExportingBackup || isPickingBackup || isRestoringBackup) return;
+    setIsPickingBackup(true);
+    setBackupFeedback(null);
+    setRestoreModalError(null);
+    try {
+      const selection = await backupImportService.pickAndValidateBackup();
+      if (selection.canceled) {
+        return;
+      }
+      setPendingRestore(selection);
+    } catch (cause: unknown) {
+      setBackupFeedback({
+        tone: 'destructive',
+        text: cause instanceof Error ? cause.message : 'Unable to read this backup file.',
+      });
+    } finally {
+      setIsPickingBackup(false);
+    }
+  }
+
+  async function handleConfirmRestore() {
+    if (!pendingRestore || isRestoringBackup) return;
+    setIsRestoringBackup(true);
+    setRestoreModalError(null);
+    try {
+      const summary = await backupRepository.restoreDocument(pendingRestore.document);
+      const [restoredPrivacy, restoredPrefs] = await Promise.all([
+        refreshPrivacy(),
+        preferencesRepository.get(),
+      ]);
+      setReminderPrefs(restoredPrefs);
+      void syncRemindersWithPrivacy(restoredPrefs, restoredPrivacy || hasPin).catch(() => {});
+
+      const restoredFilename = pendingRestore.filename;
+      setPendingRestore(null);
+      setBackupFeedback({
+        tone: 'positive',
+        text: `Restored ${summary.sourceCount} source${summary.sourceCount === 1 ? '' : 's'}, ${summary.transactionCount} transaction${summary.transactionCount === 1 ? '' : 's'}, and ${summary.emiScheduleCount} EMI${summary.emiScheduleCount === 1 ? '' : 's'} from ${restoredFilename}.`,
+      });
+    } catch (cause: unknown) {
+      setRestoreModalError(
+        cause instanceof Error ? cause.message : 'Unable to restore this backup.',
+      );
+    } finally {
+      setIsRestoringBackup(false);
     }
   }
 
@@ -595,8 +684,39 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <SectionHeader title="Data" />
             <Card style={styles.group}>
-              <SettingRow title="Backup" subtitle="Export your data" onPress={() => {}} />
-              <SettingRow title="Restore" subtitle="Import from a backup" onPress={() => {}} />
+              <SettingRow
+                title="Backup"
+                subtitle="Export your local data as a JSON file"
+                value={isExportingBackup ? 'Exporting…' : undefined}
+                onPress={
+                  isExportingBackup || isPickingBackup || isRestoringBackup
+                    ? undefined
+                    : () => { void handleExportBackup(); }
+                }
+              />
+              <SettingRow
+                title="Restore"
+                subtitle="Replace local data from a backup file"
+                value={isPickingBackup ? 'Reading…' : undefined}
+                onPress={
+                  isExportingBackup || isPickingBackup || isRestoringBackup
+                    ? undefined
+                    : () => { void handleStartRestore(); }
+                }
+              />
+              {backupFeedback && (
+                <ThemedText
+                  type="small"
+                  themeColor={backupFeedback.tone}
+                  style={styles.feedbackText}
+                  accessibilityRole="alert"
+                >
+                  {backupFeedback.text}
+                </ThemedText>
+              )}
+              <ThemedText type="small" themeColor="textSecondary" style={styles.caveatText}>
+                Backups are unencrypted JSON files stored or shared where you choose. PIN, biometric, and auto-lock settings are never exported.
+              </ThemedText>
             </Card>
           </View>
 
@@ -611,9 +731,12 @@ export default function SettingsScreen() {
           <View style={styles.section}>
             <SectionHeader title="About" />
             <Card style={styles.group}>
-              <SettingRow title="Version" value="1.0.0" />
-              <SettingRow title="Privacy policy" onPress={() => {}} />
-              <SettingRow title="Terms of service" onPress={() => {}} />
+              <SettingRow title="Version" value={Constants.expoConfig?.version ?? '1.0.0'} />
+              <SettingRow
+                title="Local data & limitations"
+                subtitle="Offline SQLite storage, backup scope, and MVP limits"
+                onPress={() => setIsAboutVisible(true)}
+              />
             </Card>
           </View>
         </ScrollView>
@@ -637,6 +760,29 @@ export default function SettingsScreen() {
           }}
         />
       )}
+      {pendingRestore && (
+        <RestoreConfirmationModal
+          filename={pendingRestore.filename}
+          summary={pendingRestore.summary}
+          isRestoring={isRestoringBackup}
+          error={restoreModalError}
+          onCancel={() => {
+            if (!isRestoringBackup) {
+              setPendingRestore(null);
+              setRestoreModalError(null);
+            }
+          }}
+          onConfirm={() => {
+            void handleConfirmRestore();
+          }}
+        />
+      )}
+      {isAboutVisible && (
+        <AboutLimitationsModal
+          version={Constants.expoConfig?.version ?? '1.0.0'}
+          onClose={() => setIsAboutVisible(false)}
+        />
+      )}
     </ThemedView>
   );
 }
@@ -652,7 +798,7 @@ const styles = StyleSheet.create({
   rowTrailing: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   prefBlock: { padding: Spacing.three, gap: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: { paddingVertical: Spacing.one, paddingHorizontal: Spacing.three, borderRadius: Radii.pill, borderWidth: 1 },
+  chip: { minHeight: 44, justifyContent: 'center', paddingVertical: Spacing.one, paddingHorizontal: Spacing.three, borderRadius: Radii.pill, borderWidth: 1 },
   feedbackText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
   caveatText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
   pressed: { opacity: 0.72 },

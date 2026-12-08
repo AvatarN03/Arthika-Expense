@@ -8,6 +8,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Radii, Spacing } from '@/constants/theme';
 import { ALLOWED_PIN_LENGTHS, type PinLength } from '@/domain/app-lock';
 import { useTheme } from '@/hooks/use-theme';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 export type PinFlowMode = 'setup' | 'change' | 'disable';
 
@@ -35,6 +36,7 @@ export function PinSetupModal({
   onDisablePin,
 }: PinSetupModalProps) {
   const theme = useTheme();
+  const reducedMotion = useReducedMotion();
   const initialStep: PinFlowStep = mode === 'setup' ? 'enter_new' : 'verify_current';
 
   const [step, setStep] = useState<PinFlowStep>(initialStep);
@@ -138,7 +140,7 @@ export function PinSetupModal({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType={reducedMotion ? 'none' : 'slide'}
       presentationStyle="pageSheet"
       onRequestClose={() => {
         if (!isBusy) onClose();

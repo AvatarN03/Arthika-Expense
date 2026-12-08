@@ -8,7 +8,7 @@
  *
  * The denomination helper is display-only — only the final total is persisted.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -77,7 +77,7 @@ export function CashReconciliation({
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
-  const repository = createReconciliationRepository(client);
+  const repository = useMemo(() => createReconciliationRepository(client), [client]);
 
   const [cashOnHand, setCashOnHand] = useState('');
   const [reason, setReason] = useState('');
