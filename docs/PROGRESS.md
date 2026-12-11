@@ -1,6 +1,19 @@
 # ARTHIKA progress
 
-## Latest checkpoint: Phase 12 visual redesign, charts, and screen polish (12.1–12.4)
+## Latest checkpoint: Phase 13.1 Home screen layout refinement
+
+- Added **Phase 13** (13.1–13.5, one subtask per tab screen) to `docs/ROADMAP.md`.
+- Updated semantic color tokens in `src/constants/theme.ts` to replace the monochrome green palette with crisp neutral dark/light surfaces (`#0A0D0C`/`#131816` in dark, `#F6F8F7`/`#FFFFFF` in light), neutral primary/secondary text, a high-contrast mint Hero card (`heroBackground`/`heroText`/`heroTextSecondary`), and distinct semantic accents (`destructive`, `info`, `accent`, `warning`, `positive`).
+- Extended `AmountDisplay` (`src/components/ui/amount-display.tsx`) with `size="hero"` (`38px` tabular) and `themeColor` support.
+- Rebuilt `HomeScreen` (`src/app/index.tsx`) following the user's reference mockup and UX rules:
+  - Dynamic greeting + `"Where is your money?"` header with Bell and Privacy Eye controls.
+  - Prominent Mint Hero Balance card with active currency pill (`defaultCurrency` from Settings) and source count.
+  - Conditional section rendering: when no sources exist, hides empty sections completely and shows only clean **Quick setup** shortcuts (**Add a money source**, **Manage EMIs**, **Currency & preferences**); when sources exist, shows horizontal **Money Sources** cards, **Cash Tracking** summary (only when a cash source exists), 3-column **Financial Snapshot** (`Spent`, `EMIs`, `Available`), and renders **Upcoming EMIs**, **Recent Activity**, and collapsible **Insights** only when populated.
+  - Replaced middle-of-screen quick action buttons with a bottom-right floating `+` FAB (`Add expense`), shifting balance updates/transfers out of Home toward Sources (`13.2`).
+- Verified with `npm test` (207 tests: 54 database + 153 domain/helper), `npx tsc --noEmit`, and `EXPO_NO_TELEMETRY=1 npx expo lint` (0 errors/warnings).
+- Next proposed subtask: Phase 13.2 Sources screen (`src/app/sources.tsx`) refinement, after user review on Expo Go.
+
+## Previous checkpoint: Phase 12 visual redesign, charts, and screen polish (12.1–12.4) (historical)
 
 - **12.1**: Scaled `ThemedText` hierarchy (`title` `48px` → `28px`, `subtitle` `32px` → `20px`, `heading` `22px` → `18px`), refined `Card` variants (`default` / `hero` / `subtle` with subtle borders), added shared `AppIcon` / `IconBadge` (`src/components/ui/app-icon.tsx`), `StatusBadge` (`src/components/ui/status-badge.tsx`), `BreakdownBarChart` (`src/components/ui/breakdown-bar-chart.tsx`) + pure `buildBreakdownSegments` (`src/domain/chart-data.ts`), and removed unused starter template files.
 - **12.2**: Redesigned `HomeScreen` (`src/app/index.tsx`) with an uncluttered **Hero Balance Card** (Tracked balance + Available (30d) + Spent this month), compact 3-column horizontal icon **Quick Actions**, visual **Insights** charts (Spending by category + Money across sources), and icon/badge-enriched Commitments, Sources, and Activity cards.

@@ -27,7 +27,7 @@ import { usePrivacy } from '@/contexts/privacy-context';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useDatabase } from '@/database/database-provider';
 import { useTheme } from '@/hooks/use-theme';
-import { parseMajorToMinor } from '@/lib/money';
+import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -52,18 +52,14 @@ function initialDenomState(): DenomState {
 
 /** Sum all denomination counts × face values into major-unit string, e.g. "1250.00". */
 function sumDenominations(denom: DenomState): string {
-  let totalMinor = 0;
+  let totalMajor = 0;
   for (const face of DENOMINATIONS) {
     const count = parseInt(denom[face] ?? '', 10);
     if (!Number.isNaN(count) && count > 0) {
-      totalMinor += face * count;
+      totalMajor += face * count;
     }
   }
-  // Minor units are whole integers for integer-unit currencies; for decimal
-  // currencies the denomination face values are already in major units (e.g.
-  // ₹500 = 50000 minor). We store denominations in major unit face values so
-  // the total is in major units — just format with two decimals.
-  return (totalMinor / 100).toFixed(2);
+  return totalMajor.toFixed(2);
 }
 
 export function CashReconciliation({
@@ -75,9 +71,10 @@ export function CashReconciliation({
   onSaved,
 }: CashReconciliationProps) {
   const theme = useTheme();
-  const { isPrivacyEnabled, formatAmount } = usePrivacy();
+  const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createReconciliationRepository(client), [client]);
+  const currencySymbol = getCurrencySymbol(currencyCode);
 
   const [cashOnHand, setCashOnHand] = useState('');
   const [reason, setReason] = useState('');
@@ -88,6 +85,14 @@ export function CashReconciliation({
   const [denom, setDenom] = useState<DenomState>(initialDenomState);
 
   const trackedBalance = formatAmount(balanceMinor, currencyCode);
+  const previewDiffMinor = useMemo(() => {
+    if (!cashOnHand.trim()) return null;
+    try {
+      return parseMajorToMinor(cashOnHand) - balanceMinor;
+    } catch {
+      return null;
+    }
+  }, [cashOnHand, balanceMinor]);
 
   function handleDenomChange(face: number, value: string) {
     // Allow only non-negative integers
@@ -138,7 +143,7 @@ export function CashReconciliation({
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         style={styles.keyboardView}>
@@ -198,7 +203,7 @@ export function CashReconciliation({
                   {DENOMINATIONS.map((face) => (
                     <View key={face} style={styles.denomRow}>
                       <ThemedText type="small" style={styles.denomLabel}>
-                        ×{face}
+                        {`${currencySymbol}${face} ×`}
                       </ThemedText>
                       <Input
                         value={denom[face]}
@@ -245,6 +250,36 @@ export function CashReconciliation({
               The total you count in {sourceName} right now.
               {showDenomHelper ? ' Updated automatically from denomination counts above.' : ''}
             </ThemedText>
+            {previewDiffMinor !== null && (
+              <View
+                style={[
+                  styles.diffPreview,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}>
+                <ThemedText type="label" themeColor="textSecondary">
+                  Difference preview
+                </ThemedText>
+                <ThemedText
+                  type="smallBold"
+                  themeColor={
+                    previewDiffMinor > 0
+                      ? 'positive'
+                      : previewDiffMinor < 0
+                        ? 'destructive'
+                        : 'textSecondary'
+                  }
+                  style={styles.tabularAmount}
+                  accessibilityLabel={isPrivacyEnabled ? 'Difference hidden' : undefined}>
+                  {previewDiffMinor === 0
+                    ? 'Matches tracked cash'
+                    : `${formatSignedAmount(
+                        Math.abs(previewDiffMinor),
+                        currencyCode,
+                        previewDiffMinor > 0 ? '+' : '−',
+                      )} (${previewDiffMinor > 0 ? 'credit' : 'debit'})`}
+                </ThemedText>
+              </View>
+            )}
           </View>
 
           {/* ── Reason ── */}
@@ -286,8 +321,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
-    gap: Spacing.four,
-    padding: Spacing.four,
+    gap: Spacing.three,
+    padding: Spacing.three,
     paddingBottom: Spacing.six,
   },
   header: {
@@ -298,19 +333,30 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1 },
   closeButton: {
-    minWidth: 48,
-    minHeight: 48,
+    minWidth: 42,
+    minHeight: 42,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: Radii.medium,
+    borderRadius: Radii.small,
   },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
-  summaryCard: { gap: Spacing.two },
+  summaryCard: { borderRadius: Radii.small, padding: Spacing.three, gap: Spacing.one },
   fieldGroup: { gap: Spacing.two },
-  input: { minHeight: 48, borderWidth: 1, borderRadius: Radii.medium, padding: Spacing.two },
-  helperToggle: { minHeight: 44, justifyContent: 'center' },
-  denomCard: { gap: Spacing.three },
+  input: { minHeight: 46, borderWidth: 1, borderRadius: Radii.small, paddingHorizontal: Spacing.three },
+  diffPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
+  helperToggle: { minHeight: 40, justifyContent: 'center' },
+  denomCard: { borderRadius: Radii.small, gap: Spacing.two },
   denomGrid: { gap: Spacing.two },
   denomRow: {
     flexDirection: 'row',
@@ -318,15 +364,15 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   denomLabel: {
-    width: 56,
+    width: 68,
     textAlign: 'right',
   },
   denomInput: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 42,
     borderWidth: 1,
-    borderRadius: Radii.medium,
-    padding: Spacing.two,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.two,
   },
   clearButton: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center' },
 });

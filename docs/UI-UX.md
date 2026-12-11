@@ -24,40 +24,40 @@ Use semantic tokens, not scattered hard-coded colours.
 
 ## 3. Navigation
 
-Five proposed bottom tabs:
-1. **Home** — overview, quick actions, commitments, recent activity.
-2. **Sources** — bank, cash, wallets, source details, transfers, balance updates.
+Four primary bottom tabs (`Home`, `Sources`, `Activity`, `EMIs`) flanking a raised circular center **Add Expense** button (`+`), with `Settings` reached from the shared top header (with an explicit Back control in Settings):
+1. **Home** — balance hero, Cash Flow timeline, cash tracking, insights, commitments, recent activity.
+2. **Sources** — allocation chart, total balance strip, money source rows with per-row action menu, transfers, balance updates.
 3. **Activity** — expenses, transfers, adjustments, history, filters.
 4. **EMIs** — schedules, due dates, occurrence statuses.
-5. **Settings** — privacy, app lock, notifications, backup, preferences.
+5. **Settings** — privacy, app lock, notifications, categories, payment methods, backup, preferences.
 
-Notification centre is reached from a Home bell icon, not a sixth tab. App lock appears outside normal navigation when authentication is required.
+A shared persistent top header (`AppHeader`: ARTHIKA wordmark + unified `[Bell | Privacy Eye | Settings]` button group) sits above the four primary tabs, and users can swipe left or right horizontally to move smoothly between **Home**, **Sources**, **Activity**, and **EMIs**. Bottom navigation icon pills stay fully rounded (`Radii.pill`), displaying only the active tab label with a smooth transition. App lock appears outside normal navigation when authentication is required.
 
 ## 4. Home hierarchy
 
 Proposed:
-1. Greeting/product identity, privacy eye toggle, notification bell.
-2. Total tracked balance across sources.
-3. Spending for a clearly labelled period (current month proposed).
-4. Upcoming commitments and available-after-commitments summary, with horizon explained.
+1. ARTHIKA logo and brand name (no time-of-day greeting), paired with a unified button group (`Radii.small`, shared surface/border with vertical dividers) for notification bell, privacy eye toggle, and settings, using theme-aware color in the icon strokes.
+2. Minimalist balance hero section with no solid colored banner or title label: oversized regular-weight currency display (`44px`), tappable overlaid money source icons aligned on the right (replacing a separate Money Sources preview on Home), and a subtle bottom underline divider.
+3. Cash Flow card (~44–50% viewport height) showing paired horizontal Expense and Income bar charts across the user-selected timeline (`7d`, `month`, `last_month`, `3m`, `6m`, `1y`, `all` via inline dropdown and Settings) with date-only labels, compact right-aligned Expense/Income totals (`K`/`L`/`Cr` for INR, `K`/`M`/`B` for Western currencies), and a bottom Upcoming EMIs (30d) summary row.
+4. Cash Tracking summary and quick reconciliation when a cash source exists.
 5. Quick actions: Add Expense, Transfer, Update Balance.
 6. Upcoming commitments.
-7. Money sources preview.
-8. Recent activity.
+7. Recent activity.
+8. Insights section with always-visible vertical column bar charts (omitting redundant single-currency codes).
 
-Home should answer: “Where is my money?”, “What needs attention soon?”, and “What can I do now?” It is not an analytics dashboard.
+Home should answer: “Where is my money?”, “What needs attention soon?”, and “What can I do now?” It is a numbers-first money expense overview, not a charts or analytics dashboard.
 
 Do not finalise the available-after-commitments figure until its horizon is approved.
 
 ## 5. Core screens
 
-- **Sources:** source list, name/type/tracked balance, add flow, detail/activity, update balance, archive behaviour.
-- **Add expense:** prominent amount, category, source, editable date, optional description, clear save feedback, duplicate-submit protection.
+- **Sources:** top-right Add Source action, allocation bar chart first followed by total amount, row-based source list with per-row action menu (`Update balance`/`Count cash`, `Edit`, `History`, `Hide`/`Unhide` from overview & expenses, `Archive`), per-source detail/activity sheet, transfer flow, update balance / cash reconciliation with live difference preview.
+- **Add expense:** 5/6-height bottom sheet with rounded top corners, drag-to-close handle and backdrop dismiss (no `×` button or header subtitle), horizontal amount + selected source summary with low-balance warning, dropdowns for money source (with live balances), category, and mandatory payment method, Today/Yesterday/Custom calendar date dialog, collapsible `Advanced (optional)` title + description section, clear save feedback, and duplicate-submit protection.
 - **Transfer:** from/to/amount/date/note; clear transfer semantics; distinct sources.
 - **Activity:** chronological list; distinguish expense/transfer/adjustment; filters; detail explains balance impact.
 - **Reconciliation:** previous tracked balance, entered actual amount, difference preview, optional reason, history explanation.
 - **EMIs:** active overview, next due date/amount, statuses, detail/history, add/edit/pause/resume/complete, mark paid/link existing expense.
-- **Settings:** privacy, lock/PIN/biometrics, timeout, notifications, backup/restore, theme/currency if supported, about.
+- **Settings:** privacy, lock/PIN/biometrics, timeout, notifications, backup/restore, theme/currency/timeline preferences, custom expense categories and payment methods, about.
 
 ## 6. Privacy mode
 

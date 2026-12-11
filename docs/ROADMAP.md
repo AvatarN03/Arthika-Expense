@@ -118,6 +118,16 @@ Do not replace a working scaffold without explanation and approval.
 3. Sources and Activity visual refresh with source/category icons, status badges, and breakdown chart.
 4. EMIs and Settings screen polish with consistent spacing, theme verification, and cross-viewport checks.
 
+## Phase 13 — Page-by-page UI refinement and structure
+
+1. Home screen, eye-friendly palette, and center `+` navigation (`src/constants/theme.ts`, `src/components/app-tabs.tsx`, `src/app/index.tsx`): calm forest-emerald hero and neutral surfaces with warm amber/red/blue semantic accents, ARTHIKA logo + time-of-day greeting, center `+` Add Expense button in the bottom navigation bar, and conditional sections that hide when empty.
+2. Add Expense modal UI and logic (`src/components/expenses/add-expense-form.tsx`): compact amount/category/date layout, live source balances in source picker, smart payment-method defaults, and low-balance warning.
+3. Overview period preferences (`src/database/repositories/display-preferences.ts`, `src/app/settings.tsx`, `src/app/index.tsx`): persisted user-configurable EMI horizon and spending overview period reflected on Home.
+4. Sources screen & source modals (`src/app/sources.tsx`, `src/components/sources/*`, `src/components/transfers/*`): refine source cards and Add Source, Transfer, and Update Balance / Cash Reconciliation modals, plus source editing and per-source detail/activity view.
+5. Activity screen (`src/app/activity.tsx`, `src/components/expenses/expense-detail-modal.tsx`): migrate transaction list to virtualized `FlatList`, refine filter bar and detail modal layout, and sharpen row type/voided clarity.
+6. EMIs screen & EMI modals (`src/app/emis.tsx`, `src/components/emis/*`): refine EMI cards and Add/Edit EMI modals, organize active/past occurrences cleanly, and support linking an existing expense when marking an installment paid.
+7. Settings screen & settings modals (`src/app/settings.tsx`, `src/components/settings/*`): structure long settings scroll into clean modular sections and refine confirmation/about modals.
+
 ## Scope control
 
 Do not add AI, cloud sync, login, bank integration, shared expenses, or complex analytics to MVP unless the user changes scope.

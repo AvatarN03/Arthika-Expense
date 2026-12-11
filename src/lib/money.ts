@@ -9,6 +9,19 @@
 const MINOR_UNITS_PER_MAJOR = 100;
 const SEPARATORS = /[,\s₹$€£¥]/g;
 
+const CURRENCY_LOCALE_MAP: Record<string, string> = {
+  INR: 'en-IN',
+  USD: 'en-US',
+  GBP: 'en-GB',
+  EUR: 'en-IE',
+  AED: 'en-AE',
+  SGD: 'en-SG',
+};
+
+function resolveCurrencyLocale(currencyCode: string): string | undefined {
+  return CURRENCY_LOCALE_MAP[currencyCode];
+}
+
 export function parseMajorToMinor(input: string): number {
   const normalized = input.trim().replace(SEPARATORS, '');
   if (!normalized) {
@@ -46,7 +59,7 @@ export function formatMinor(minor: number, currencyCode: string): string {
   }
 
   // Display-only division; persisted/calculated money stays in integer minor units.
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat(resolveCurrencyLocale(currencyCode), {
     style: 'currency',
     currency: currencyCode,
     minimumFractionDigits: 0,
@@ -62,11 +75,66 @@ export function getCurrencySymbol(currencyCode: string): string {
   if (!/^[A-Z]{3}$/.test(currencyCode)) {
     throw new Error('Currency code must be three uppercase letters.');
   }
-  const parts = new Intl.NumberFormat(undefined, {
+  const parts = new Intl.NumberFormat(resolveCurrencyLocale(currencyCode), {
     style: 'currency',
     currency: currencyCode,
   }).formatToParts(0);
   return parts.find((part) => part.type === 'currency')?.value ?? currencyCode;
+}
+
+/**
+ * Formats amounts with 4+ major digits using currency-appropriate compact
+ * suffixes (`K`/`L`/`Cr` for INR; `K`/`M`/`B` for Western currencies).
+ */
+export function formatCompactMinor(minor: number, currencyCode: string): string {
+  if (!Number.isSafeInteger(minor)) {
+    throw new Error('Amount must be a safe integer in minor units.');
+  }
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new Error('Currency code must be three uppercase letters.');
+  }
+
+  const absMajor = Math.abs(minor) / MINOR_UNITS_PER_MAJOR;
+  if (absMajor < 1000) {
+    return formatMinor(minor, currencyCode);
+  }
+
+  const scales: readonly { threshold: number; suffix: string }[] =
+    currencyCode === 'INR'
+      ? [
+          { threshold: 10_000_000, suffix: 'Cr' },
+          { threshold: 100_000, suffix: 'L' },
+          { threshold: 1_000, suffix: 'K' },
+        ]
+      : [
+          { threshold: 1_000_000_000, suffix: 'B' },
+          { threshold: 1_000_000, suffix: 'M' },
+          { threshold: 1_000, suffix: 'K' },
+        ];
+
+  const matched = scales.find((item) => absMajor >= item.threshold) ?? scales[scales.length - 1];
+  const scaledTenths = Math.floor((absMajor / matched.threshold) * 10);
+  const formattedNumber = (scaledTenths / 10).toFixed(scaledTenths % 10 === 0 ? 0 : 1);
+  const sign = minor < 0 ? '-' : '';
+  const symbol = getCurrencySymbol(currencyCode);
+  return `${sign}${symbol}${formattedNumber}${matched.suffix}`;
+}
+
+export function formatCompactDisplayMinor(
+  minor: number,
+  currencyCode: string,
+  masked = false,
+): string {
+  if (!Number.isSafeInteger(minor)) {
+    throw new Error('Amount must be a safe integer in minor units.');
+  }
+  if (!/^[A-Z]{3}$/.test(currencyCode)) {
+    throw new Error('Currency code must be three uppercase letters.');
+  }
+  if (masked) {
+    return MASKED_AMOUNT;
+  }
+  return formatCompactMinor(minor, currencyCode);
 }
 
 /**

@@ -21,8 +21,8 @@ type BreakdownBarChartProps = {
 };
 
 /**
- * Calm, multi-segment proportional bar chart + legend matching ARTHIKA's palette
- * and Privacy Mode masking across light and dark modes.
+ * Calm vertical column bar chart matching ARTHIKA's palette and Privacy Mode
+ * masking across light and dark modes.
  */
 export function BreakdownBarChart({
   title,
@@ -33,8 +33,9 @@ export function BreakdownBarChart({
 }: BreakdownBarChartProps) {
   const theme = useTheme();
   const scheme = useResolvedColorScheme();
-  const { isPrivacyEnabled, formatAmount } = usePrivacy();
+  const { isPrivacyEnabled, formatCompactAmount } = usePrivacy();
   const palette = scheme === 'dark' ? DARK_SERIES : LIGHT_SERIES;
+  const maxValueMinor = segments.reduce((max, item) => Math.max(max, item.valueMinor), 0);
 
   return (
     <Card style={styles.card}>
@@ -52,52 +53,63 @@ export function BreakdownBarChart({
           {emptyMessage}
         </ThemedText>
       ) : (
-        <>
-          <View style={[styles.stackedTrack, { backgroundColor: theme.backgroundElement }]}>
-            {segments.map((segment) => {
-              const color = palette[segment.colorIndex % palette.length];
-              return (
-                <View
-                  key={segment.id}
-                  style={[
-                    styles.stackedSlice,
-                    {
-                      flexGrow: segment.valueMinor,
-                      backgroundColor: color,
-                    },
-                  ]}
-                />
-              );
-            })}
+        <View style={styles.chartWrap}>
+          <View style={styles.plotArea}>
+            <View
+              pointerEvents="none"
+              style={[styles.gridLineMid, { borderTopColor: theme.border }]}
+            />
+            <View style={[styles.columnsRow, { borderBottomColor: theme.border }]}>
+              {segments.map((segment) => {
+                const color = palette[segment.colorIndex % palette.length];
+                const heightPct =
+                  maxValueMinor > 0
+                    ? Math.max(10, Math.round((segment.valueMinor / maxValueMinor) * 100))
+                    : 10;
+                return (
+                  <View key={segment.id} style={styles.column}>
+                    <ThemedText
+                      type="label"
+                      themeColor="textSecondary"
+                      style={styles.barPercent}
+                      numberOfLines={1}>
+                      {`${segment.percentage}%`}
+                    </ThemedText>
+                    <View style={styles.barSlot}>
+                      <View
+                        style={[
+                          styles.columnBar,
+                          {
+                            height: `${heightPct}%`,
+                            backgroundColor: color,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
           </View>
 
-          <View style={styles.legend}>
-            {segments.map((segment) => {
-              const color = palette[segment.colorIndex % palette.length];
-              return (
-                <View key={segment.id} style={styles.legendRow}>
-                  <View style={styles.legendLeft}>
-                    <View style={[styles.swatch, { backgroundColor: color }]} />
-                    <ThemedText type="small" numberOfLines={1} style={styles.legendLabel}>
-                      {segment.label}
-                    </ThemedText>
-                  </View>
-                  <View style={styles.legendRight}>
-                    <ThemedText type="label" themeColor="textSecondary">
-                      {segment.percentage}%
-                    </ThemedText>
-                    <ThemedText
-                      type="smallBold"
-                      style={styles.legendAmount}
-                      accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                      {formatAmount(segment.valueMinor, currencyCode)}
-                    </ThemedText>
-                  </View>
-                </View>
-              );
-            })}
+          <View style={styles.labelsRow}>
+            {segments.map((segment) => (
+              <View key={segment.id} style={styles.labelCell}>
+                <ThemedText type="label" numberOfLines={1} style={styles.columnLabel}>
+                  {segment.label}
+                </ThemedText>
+                <ThemedText
+                  type="label"
+                  themeColor="textSecondary"
+                  numberOfLines={1}
+                  style={styles.columnAmount}
+                  accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                  {formatCompactAmount(segment.valueMinor, currencyCode)}
+                </ThemedText>
+              </View>
+            ))}
           </View>
-        </>
+        </View>
       )}
     </Card>
   );
@@ -105,7 +117,8 @@ export function BreakdownBarChart({
 
 const styles = StyleSheet.create({
   card: {
-    gap: Spacing.two,
+    borderRadius: Radii.small,
+    gap: Spacing.three,
   },
   header: {
     flexDirection: 'row',
@@ -113,48 +126,74 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  stackedTrack: {
-    height: 12,
-    borderRadius: Radii.pill,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    gap: 2,
-  },
-  stackedSlice: {
-    height: '100%',
-    minWidth: 4,
-  },
-  legend: {
+  chartWrap: {
     gap: Spacing.one,
   },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-    minHeight: 24,
+  plotArea: {
+    position: 'relative',
+    height: 112,
+    justifyContent: 'flex-end',
   },
-  legendLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
+  gridLineMid: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '50%',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    opacity: 0.65,
+  },
+  columnsRow: {
     flex: 1,
-    minWidth: 0,
-  },
-  swatch: {
-    width: 10,
-    height: 10,
-    borderRadius: Radii.pill,
-  },
-  legendLabel: {
-    flex: 1,
-  },
-  legendRight: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-end',
     gap: Spacing.two,
+    borderBottomWidth: 1,
+    paddingTop: Spacing.one,
   },
-  legendAmount: {
+  column: {
+    flex: 1,
+    maxWidth: 84,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+  },
+  barPercent: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontVariant: ['tabular-nums'],
+  },
+  barSlot: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  columnBar: {
+    width: '100%',
+    maxWidth: 36,
+    minHeight: 8,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+  },
+  labelsRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    paddingTop: 4,
+  },
+  labelCell: {
+    flex: 1,
+    maxWidth: 84,
+    alignItems: 'center',
+    gap: 1,
+  },
+  columnLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  columnAmount: {
+    fontSize: 10,
+    lineHeight: 13,
     fontVariant: ['tabular-nums'],
   },
 });

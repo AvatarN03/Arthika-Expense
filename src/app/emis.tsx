@@ -328,7 +328,7 @@ export default function EmisScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView edges={["top", "left", "right"]} style={styles.screen}>
+      <SafeAreaView edges={["left", "right"]} style={styles.screen}>
         <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
             <ThemedText type="title">EMIs</ThemedText>

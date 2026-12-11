@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -8,29 +10,218 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { StatusBadge } from '@/components/ui/status-badge';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
+import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
-import { createCategoryPreferencesRepository, DEFAULT_EXPENSE_CATEGORIES } from '@/database/repositories/category-preferences';
-import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
-import { createTransactionRepository } from '@/database/repositories/transactions';
+import {
+  createCategoryPreferencesRepository,
+  DEFAULT_EXPENSE_CATEGORIES,
+} from '@/database/repositories/category-preferences';
+import {
+  createMoneySourceRepository,
+  type MoneySource,
+  type MoneySourceType,
+} from '@/database/repositories/money-sources';
+import { createSourceVisibilityRepository } from '@/database/repositories/source-visibility';
+import {
+  createPaymentMethodPreferencesRepository,
+  DEFAULT_PAYMENT_METHODS,
+} from '@/database/repositories/payment-method-preferences';
+import {
+  createTransactionRepository,
+  type TransactionLedgerEntry,
+} from '@/database/repositories/transactions';
+import { calculateTrackedBalances } from '@/domain/balance';
 import { buildExpenseOccurredAt, localDateString, validateExpense } from '@/domain/expense';
 import { useTheme } from '@/hooks/use-theme';
 import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
-const paymentMethodPresets = ['UPI', 'Card', 'Cash', 'Bank transfer'] as const;
+const DEFAULT_PAYMENT_METHOD_BY_SOURCE: Record<MoneySourceType, string> = {
+  cash: 'Cash',
+  wallet: 'UPI',
+  bank: 'UPI',
+};
+
+const WEEKDAY_HEADERS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
 
 function shiftDateInput(daysOffset: number): string {
   const date = new Date();
   date.setDate(date.getDate() + daysOffset);
   return localDateString(date);
+}
+
+function formatShortDate(yyyyMmDd: string): string {
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  if (!y || !m || !d) return yyyyMmDd;
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+function buildCalendarGrid(year: number, monthIndex: number): (number | null)[] {
+  const firstWeekday = new Date(year, monthIndex, 1).getDay();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < firstWeekday; i += 1) cells.push(null);
+  for (let day = 1; day <= daysInMonth; day += 1) cells.push(day);
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+type SelectOption = {
+  value: string;
+  label: string;
+  subtitle?: string;
+  trailing?: string;
+  icon?: AppIconName;
+};
+
+function SelectDropdown({
+  label,
+  valueLabel,
+  placeholder,
+  icon,
+  options,
+  selectedValue,
+  disabled,
+  onSelect,
+}: {
+  label: string;
+  valueLabel: string | null;
+  placeholder: string;
+  icon?: AppIconName;
+  options: SelectOption[];
+  selectedValue: string | null;
+  disabled?: boolean;
+  onSelect: (value: string) => void;
+}) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <View style={styles.fieldGroup}>
+      <ThemedText type="label">{label}</ThemedText>
+      <Pressable
+        onPress={() => setOpen(true)}
+        disabled={disabled || options.length === 0}
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${valueLabel ?? placeholder}`}
+        style={({ pressed }) => [
+          styles.selectTrigger,
+          {
+            backgroundColor: theme.surface,
+            borderColor: valueLabel ? theme.primary : theme.border,
+          },
+          pressed && styles.pressed,
+          (disabled || options.length === 0) && styles.disabled,
+        ]}>
+        <View style={styles.selectTriggerLeft}>
+          {icon && (
+            <View style={[styles.selectIconBox, { backgroundColor: theme.backgroundSelected }]}>
+              <AppIcon name={icon} size={15} colorKey="primary" />
+            </View>
+          )}
+          <ThemedText
+            type="smallBold"
+            themeColor={valueLabel ? 'text' : 'textSecondary'}
+            numberOfLines={1}>
+            {valueLabel ?? placeholder}
+          </ThemedText>
+        </View>
+        <ThemedText type="smallBold" themeColor="primary">
+          ▾
+        </ThemedText>
+      </Pressable>
+
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOpen(false)}>
+        <Pressable style={styles.dialogBackdrop} onPress={() => setOpen(false)}>
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.dialogCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}>
+            <ThemedText type="smallBold" style={styles.dialogTitle}>
+              {label}
+            </ThemedText>
+            <ScrollView style={styles.dialogScroll} bounces={false}>
+              {options.map((opt, index) => {
+                const selected = selectedValue === opt.value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => {
+                      onSelect(opt.value);
+                      setOpen(false);
+                    }}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => [
+                      styles.dialogOption,
+                      index > 0 && {
+                        borderTopWidth: StyleSheet.hairlineWidth,
+                        borderTopColor: theme.border,
+                      },
+                      selected && { backgroundColor: theme.backgroundSelected },
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={styles.dialogOptionLeft}>
+                      {opt.icon && (
+                        <AppIcon
+                          name={opt.icon}
+                          size={16}
+                          colorKey={selected ? 'primary' : 'textSecondary'}
+                        />
+                      )}
+                      <View style={styles.dialogOptionText}>
+                        <ThemedText
+                          type={selected ? 'smallBold' : 'small'}
+                          themeColor={selected ? 'primary' : 'text'}
+                          numberOfLines={1}>
+                          {opt.label}
+                        </ThemedText>
+                        {opt.subtitle && (
+                          <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                            {opt.subtitle}
+                          </ThemedText>
+                        )}
+                      </View>
+                    </View>
+                    <View style={styles.dialogOptionRight}>
+                      {opt.trailing && (
+                        <ThemedText
+                          type="smallBold"
+                          themeColor={selected ? 'primary' : 'textSecondary'}
+                          style={styles.tabularAmount}>
+                          {opt.trailing}
+                        </ThemedText>
+                      )}
+                      {selected && (
+                        <View style={[styles.selectedDot, { backgroundColor: theme.primary }]} />
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
 }
 
 type AddExpenseFormProps = {
@@ -40,73 +231,116 @@ type AddExpenseFormProps = {
 export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
   const theme = useTheme();
   const { defaultCurrency } = useAppPreferences();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const categoryRepository = useMemo(() => createCategoryPreferencesRepository(client), [client]);
+  const paymentMethodRepository = useMemo(
+    () => createPaymentMethodPreferencesRepository(client),
+    [client],
+  );
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const sourceVisibilityRepository = useMemo(
+    () => createSourceVisibilityRepository(client),
+    [client],
+  );
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [sourcesError, setSourcesError] = useState<string | null>(null);
   const [categories, setCategories] = useState<string[]>([...DEFAULT_EXPENSE_CATEGORIES]);
+  const [paymentMethods, setPaymentMethods] = useState<string[]>([...DEFAULT_PAYMENT_METHODS]);
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>(DEFAULT_EXPENSE_CATEGORIES[0]);
-  const [isAddingCategory, setIsAddingCategory] = useState(false);
-  const [customCategoryInput, setCustomCategoryInput] = useState('');
-  const [customCategoryError, setCustomCategoryError] = useState<string | null>(null);
-  const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [dateInput, setDateInput] = useState(() => localDateString());
-  const [paymentMethod, setPaymentMethod] = useState('');
+  const [isDatePickerVisible, setDatePickerVisible] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), monthIndex: now.getMonth() };
+  });
+  const [paymentMethod, setPaymentMethod] = useState<string>('');
   const [sourceId, setSourceId] = useState<string | null>(null);
-  const [description, setDescription] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [titleInput, setTitleInput] = useState('');
+  const [descriptionInput, setDescriptionInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
+  const hasManualPaymentMethodRef = useRef(false);
+
+  const dragResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !isSaving,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          !isSaving && gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onPanResponderRelease: (_, gesture) => {
+          if (!isSaving && (gesture.dy > 48 || gesture.vy > 0.55)) {
+            onClose();
+          }
+        },
+      }),
+    [isSaving, onClose],
+  );
 
   useEffect(() => {
     let active = true;
-    Promise.all([sourceRepository.list(), categoryRepository.listAll()])
-      .then(([list, loadedCategories]) => {
+    Promise.all([
+      sourceRepository.list(),
+      sourceVisibilityRepository.listHiddenIds(),
+      transactionRepository.listLedgerEntries(),
+      categoryRepository.listAll(),
+      paymentMethodRepository.listAll(),
+    ])
+      .then(([rawList, hiddenIds, entries, loadedCategories, loadedMethods]) => {
         if (!active) return;
+        const hiddenSet = new Set(hiddenIds);
+        const list = rawList.filter((item) => !hiddenSet.has(item.id));
         setSources(list);
+        setLedgerEntries(entries);
         setCategories(loadedCategories);
+        setPaymentMethods(loadedMethods);
         setSourcesError(null);
-        if (list.length > 0) setSourceId((current) => current ?? list[0].id);
+        if (list.length > 0) {
+          setSourceId((current) => {
+            const nextId = current ?? list[0].id;
+            const initialSource = list.find((s) => s.id === nextId) ?? list[0];
+            if (!hasManualPaymentMethodRef.current && initialSource) {
+              setPaymentMethod(DEFAULT_PAYMENT_METHOD_BY_SOURCE[initialSource.type]);
+            }
+            return nextId;
+          });
+        }
       })
       .catch((cause: unknown) => {
         if (!active) return;
         setSourcesError(cause instanceof Error ? cause.message : 'Unable to load money sources.');
       });
     return () => { active = false; };
-  }, [sourceRepository, categoryRepository]);
+  }, [sourceRepository, sourceVisibilityRepository, transactionRepository, categoryRepository, paymentMethodRepository]);
+
+  const balanceById = useMemo(() => {
+    const activeIds = new Set(sources.map((s) => s.id));
+    const tracked = calculateTrackedBalances(
+      sources,
+      ledgerEntries.filter((entry) => activeIds.has(entry.sourceId)),
+    );
+    return new Map(tracked.sources.map((item) => [item.sourceId, item.balanceMinor]));
+  }, [sources, ledgerEntries]);
 
   function resetDirtyState() {
     setError(null);
     setSaved(false);
   }
 
-  async function handleAddCustomCategory() {
-    if (isSavingCategory || isSaving) return;
-    setIsSavingCategory(true);
-    setCustomCategoryError(null);
-    try {
-      const trimmed = customCategoryInput.trim();
-      const updated = await categoryRepository.addCustom(trimmed);
-      setCategories(updated);
-      const added = updated.find((item) => item.toLowerCase() === trimmed.toLowerCase());
-      if (added) {
-        setCategory(added);
-      }
-      setCustomCategoryInput('');
-      setIsAddingCategory(false);
-      resetDirtyState();
-    } catch (cause: unknown) {
-      setCustomCategoryError(
-        cause instanceof Error ? cause.message : 'Unable to add this category.',
-      );
-    } finally {
-      setIsSavingCategory(false);
+  function handleSelectSource(nextSourceId: string) {
+    setSourceId(nextSourceId);
+    const chosen = sources.find((s) => s.id === nextSourceId);
+    if (chosen && !hasManualPaymentMethodRef.current) {
+      setPaymentMethod(DEFAULT_PAYMENT_METHOD_BY_SOURCE[chosen.type]);
     }
+    resetDirtyState();
   }
 
   async function handleSave() {
@@ -114,6 +348,12 @@ export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
 
     if (!sourceId) {
       setError('Select a money source for this expense.');
+      setSaved(false);
+      return;
+    }
+
+    if (!paymentMethod.trim()) {
+      setError('Select a payment method for this expense.');
       setSaved(false);
       return;
     }
@@ -141,6 +381,13 @@ export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
       return;
     }
 
+    const trimmedTitle = titleInput.trim();
+    const trimmedNotes = descriptionInput.trim();
+    const combinedDescription =
+      trimmedTitle && trimmedNotes
+        ? `${trimmedTitle} — ${trimmedNotes}`
+        : trimmedTitle || trimmedNotes || null;
+
     savingRef.current = true;
     setIsSaving(true);
     setError(null);
@@ -150,8 +397,8 @@ export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
         sourceId,
         occurredAt,
         category,
-        description: description || null,
-        paymentMethod: paymentMethod || null,
+        description: combinedDescription,
+        paymentMethod: paymentMethod.trim(),
       });
       await transactionRepository.createExpense(expense);
       setSaved(true);
@@ -165,325 +412,638 @@ export function AddExpenseForm({ onClose }: AddExpenseFormProps) {
 
   const selectedSource = sources.find((s) => s.id === sourceId) ?? sources[0];
   const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? defaultCurrency);
+  const selectedBalanceMinor = selectedSource
+    ? (balanceById.get(selectedSource.id) ?? selectedSource.openingBalanceMinor)
+    : 0;
+  const parsedAmountMinor = useMemo(() => {
+    if (!amount.trim()) return null;
+    try {
+      const value = parseMajorToMinor(amount);
+      return value > 0 ? value : null;
+    } catch {
+      return null;
+    }
+  }, [amount]);
+  const hasLowBalanceWarning =
+    Boolean(selectedSource) &&
+    parsedAmountMinor !== null &&
+    parsedAmountMinor > selectedBalanceMinor;
+
+  const todayDate = shiftDateInput(0);
+  const yesterdayDate = shiftDateInput(-1);
+  const isCustomDate = dateInput !== todayDate && dateInput !== yesterdayDate;
+
+  const sourceOptions: SelectOption[] = useMemo(
+    () =>
+      sources.map((item) => {
+        const bal = balanceById.get(item.id) ?? item.openingBalanceMinor;
+        return {
+          value: item.id,
+          label: item.name,
+          subtitle: item.type.charAt(0).toUpperCase() + item.type.slice(1),
+          trailing: isPrivacyEnabled ? '••••' : formatAmount(bal, item.currencyCode),
+          icon: item.type,
+        };
+      }),
+    [sources, balanceById, formatAmount, isPrivacyEnabled],
+  );
+
+  const categoryOptions: SelectOption[] = useMemo(
+    () => categories.map((item) => ({ value: item, label: item })),
+    [categories],
+  );
+
+  const paymentOptions: SelectOption[] = useMemo(
+    () => paymentMethods.map((item) => ({ value: item, label: item })),
+    [paymentMethods],
+  );
+
+  const calendarCells = useMemo(
+    () => buildCalendarGrid(calendarMonth.year, calendarMonth.monthIndex),
+    [calendarMonth],
+  );
+  const calendarHeaderLabel = new Date(
+    calendarMonth.year,
+    calendarMonth.monthIndex,
+    1,
+  ).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+
+  function openDatePicker() {
+    const [y, m] = dateInput.split('-').map(Number);
+    if (y && m) {
+      setCalendarMonth({ year: y, monthIndex: m - 1 });
+    }
+    setDatePickerVisible(true);
+  }
+
+  function shiftCalendarMonth(delta: number) {
+    setCalendarMonth((prev) => {
+      const next = new Date(prev.year, prev.monthIndex + delta, 1);
+      return { year: next.getFullYear(), monthIndex: next.getMonth() };
+    });
+  }
 
   return (
-    <SafeAreaProvider style={{ backgroundColor: theme.background }}>
-      <SafeAreaView style={styles.screen}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
-          style={styles.keyboardView}>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <View style={styles.header}>
-              <View style={styles.headerText}>
-                <ThemedText type="heading">Add expense</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  Saved to your local ledger
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.background }]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
+        style={styles.keyboardView}>
+        <View {...dragResponder.panHandlers} style={styles.handleWrap}>
+          <Pressable
+            onPress={onClose}
+            disabled={isSaving}
+            accessibilityRole="button"
+            accessibilityLabel="Drag down or tap to close Add expense"
+            style={styles.handleHitArea}>
+            <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
+          </Pressable>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <ThemedText type="heading">Add expense</ThemedText>
+
+          <Card style={styles.amountCard}>
+            <View style={styles.amountSplitRow}>
+              <View style={styles.amountLeft}>
+                <ThemedText type="label" themeColor="textSecondary">
+                  Amount
                 </ThemedText>
+                <View style={styles.amountRow}>
+                  <ThemedText type="amount" style={styles.currencyPrefix}>
+                    {currencySymbol}
+                  </ThemedText>
+                  <TextInput
+                    value={amount}
+                    onChangeText={(value) => {
+                      setAmount(value);
+                      resetDirtyState();
+                    }}
+                    editable={!isSaving}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    placeholderTextColor={theme.textSecondary}
+                    accessibilityLabel="Expense amount"
+                    style={[styles.amountInput, { color: theme.text }]}
+                  />
+                </View>
               </View>
-              <Pressable
-                onPress={onClose}
-                disabled={isSaving}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  { backgroundColor: theme.backgroundElement },
-                  pressed && styles.pressed,
-                  isSaving && styles.disabled,
-                ]}>
-                <ThemedText type="heading" themeColor="textSecondary">
-                  ×
-                </ThemedText>
-              </Pressable>
+
+              {selectedSource && (
+                <View
+                  style={[
+                    styles.sourceSummaryChip,
+                    {
+                      backgroundColor: theme.backgroundElement,
+                      borderColor: hasLowBalanceWarning ? theme.warning : theme.border,
+                    },
+                  ]}>
+                  <View style={styles.sourceSummaryTop}>
+                    <AppIcon name={selectedSource.type} size={13} colorKey="primary" />
+                    <ThemedText type="label" numberOfLines={1} style={styles.sourceSummaryName}>
+                      {selectedSource.name}
+                    </ThemedText>
+                  </View>
+                  <ThemedText
+                    type="label"
+                    themeColor={hasLowBalanceWarning ? 'warning' : 'textSecondary'}
+                    style={styles.tabularAmount}
+                    accessibilityLabel={isPrivacyEnabled ? 'Source balance hidden' : undefined}>
+                    {formatAmount(selectedBalanceMinor, selectedSource.currencyCode)}
+                  </ThemedText>
+                </View>
+              )}
             </View>
 
-            <Card style={styles.amountCard}>
-              <ThemedText type="label" themeColor="textSecondary">
-                Amount
-              </ThemedText>
-              <View style={styles.amountRow}>
-                <ThemedText type="amount">{currencySymbol}</ThemedText>
-                <TextInput
-                  value={amount}
-                  onChangeText={(value) => {
-                    setAmount(value);
-                    resetDirtyState();
-                  }}
-                  editable={!isSaving}
-                  keyboardType="decimal-pad"
-                  placeholder="0.00"
-                  placeholderTextColor={theme.textSecondary}
-                  accessibilityLabel="Expense amount"
-                  style={[styles.amountInput, { color: theme.text }]}
-                />
+            {hasLowBalanceWarning && selectedSource && parsedAmountMinor !== null && (
+              <View
+                style={[
+                  styles.warningBanner,
+                  { backgroundColor: theme.backgroundElement, borderColor: theme.warning },
+                ]}>
+                <StatusBadge label="Low balance" tone="warning" />
+                <ThemedText type="label" themeColor="warning" style={styles.warningText}>
+                  {`Exceeds ${selectedSource.name}'s balance (${formatAmount(selectedBalanceMinor, selectedSource.currencyCode)}).`}
+                </ThemedText>
               </View>
-            </Card>
+            )}
+          </Card>
 
-            <View style={styles.fieldGroup}>
-              <ThemedText type="label">Category</ThemedText>
-              <View style={styles.chipRow}>
-                {categories.map((item) => {
-                  const selected = category === item;
-                  return (
-                    <Pressable
-                      key={item}
-                      onPress={() => {
-                        setCategory(item);
-                        resetDirtyState();
-                      }}
-                      disabled={isSaving}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: selected, disabled: isSaving }}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        { borderColor: theme.border },
-                        selected && { backgroundColor: theme.primary, borderColor: theme.primary },
-                        pressed && styles.pressed,
-                        isSaving && styles.disabled,
-                      ]}>
-                      <ThemedText type="small" themeColor={selected ? 'primaryForeground' : 'text'}>
-                        {item}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
+          {sourcesError ? (
+            <ThemedText themeColor="destructive" accessibilityRole="alert">
+              {sourcesError}
+            </ThemedText>
+          ) : (
+            <SelectDropdown
+              label="Money source"
+              valueLabel={
+                selectedSource
+                  ? `${selectedSource.name} (${formatAmount(selectedBalanceMinor, selectedSource.currencyCode)})`
+                  : null
+              }
+              placeholder={sources.length === 0 ? 'Add a money source first' : 'Select money source'}
+              icon={selectedSource?.type ?? 'bank'}
+              options={sourceOptions}
+              selectedValue={sourceId}
+              disabled={isSaving}
+              onSelect={handleSelectSource}
+            />
+          )}
+
+          <SelectDropdown
+            label="Category"
+            valueLabel={category}
+            placeholder="Select category"
+            icon="category"
+            options={categoryOptions}
+            selectedValue={category}
+            disabled={isSaving}
+            onSelect={(value) => {
+              setCategory(value);
+              resetDirtyState();
+            }}
+          />
+
+          <SelectDropdown
+            label="Payment method"
+            valueLabel={paymentMethod || null}
+            placeholder="Select payment method"
+            icon="wallet"
+            options={paymentOptions}
+            selectedValue={paymentMethod || null}
+            disabled={isSaving}
+            onSelect={(value) => {
+              hasManualPaymentMethodRef.current = true;
+              setPaymentMethod(value);
+              resetDirtyState();
+            }}
+          />
+
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label">Date</ThemedText>
+            <View style={styles.datePresetRow}>
+              {[
+                { key: 'today', label: 'Today', active: dateInput === todayDate, onPress: () => { setDateInput(todayDate); resetDirtyState(); } },
+                { key: 'yesterday', label: 'Yesterday', active: dateInput === yesterdayDate, onPress: () => { setDateInput(yesterdayDate); resetDirtyState(); } },
+                {
+                  key: 'custom',
+                  label: isCustomDate ? formatShortDate(dateInput) : 'Custom',
+                  active: isCustomDate,
+                  onPress: openDatePicker,
+                },
+              ].map((item) => (
                 <Pressable
-                  onPress={() => {
-                    setIsAddingCategory((value) => !value);
-                    setCustomCategoryError(null);
-                  }}
+                  key={item.key}
+                  onPress={item.onPress}
                   disabled={isSaving}
                   accessibilityRole="button"
-                  accessibilityLabel="Add custom category"
+                  accessibilityState={{ selected: item.active }}
                   style={({ pressed }) => [
-                    styles.chip,
-                    { borderColor: theme.border, backgroundColor: theme.backgroundElement },
+                    styles.datePresetChip,
+                    {
+                      backgroundColor: item.active ? theme.primary : theme.surface,
+                      borderColor: item.active ? theme.primary : theme.border,
+                    },
                     pressed && styles.pressed,
                     isSaving && styles.disabled,
                   ]}>
-                  <ThemedText type="smallBold" themeColor="primary">
-                    {isAddingCategory ? 'Cancel custom' : '+ Custom'}
+                  <ThemedText
+                    type="small"
+                    themeColor={item.active ? 'primaryForeground' : 'text'}
+                    numberOfLines={1}>
+                    {item.label}
                   </ThemedText>
                 </Pressable>
-              </View>
-              {isAddingCategory && (
-                <View style={styles.customCategoryBox}>
-                  <View style={styles.customCategoryRow}>
-                    <Input
-                      value={customCategoryInput}
-                      onChangeText={(value) => {
-                        setCustomCategoryInput(value);
-                        setCustomCategoryError(null);
-                      }}
-                      editable={!isSaving && !isSavingCategory}
-                      placeholder="e.g. Health, Travel"
-                      accessibilityLabel="Custom category name"
-                      style={styles.customCategoryInput}
-                    />
-                    <Button
-                      label={isSavingCategory ? 'Adding…' : 'Add'}
-                      variant="secondary"
-                      onPress={() => {
-                        void handleAddCustomCategory();
-                      }}
-                      disabled={isSaving || isSavingCategory || !customCategoryInput.trim()}
-                    />
-                  </View>
-                  {customCategoryError && (
-                    <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
-                      {customCategoryError}
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.fieldGroup}>
+            <Pressable
+              onPress={() => setShowAdvanced((value) => !value)}
+              disabled={isSaving}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showAdvanced }}
+              style={({ pressed }) => [
+                styles.advancedToggle,
+                { borderColor: theme.border, backgroundColor: theme.surface },
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText type="smallBold" themeColor="primary">
+                Advanced (optional)
+              </ThemedText>
+              <ThemedText type="smallBold" themeColor="primary">
+                {showAdvanced ? '▴' : '▾'}
+              </ThemedText>
+            </Pressable>
+
+            {showAdvanced && (
+              <Card style={styles.advancedBox}>
+                <View style={styles.fieldGroup}>
+                  <ThemedText type="label">Title</ThemedText>
+                  <Input
+                    value={titleInput}
+                    onChangeText={(value) => {
+                      setTitleInput(value);
+                      resetDirtyState();
+                    }}
+                    editable={!isSaving}
+                    placeholder="e.g. Weekly groceries"
+                    accessibilityLabel="Expense title"
+                  />
+                </View>
+                <View style={styles.fieldGroup}>
+                  <ThemedText type="label">Description</ThemedText>
+                  <Input
+                    value={descriptionInput}
+                    onChangeText={(value) => {
+                      setDescriptionInput(value);
+                      resetDirtyState();
+                    }}
+                    editable={!isSaving}
+                    placeholder="Optional notes"
+                    multiline
+                    numberOfLines={2}
+                    accessibilityLabel="Expense description"
+                    style={styles.descriptionInput}
+                  />
+                </View>
+              </Card>
+            )}
+          </View>
+
+          {error && (
+            <ThemedText themeColor="destructive" accessibilityRole="alert">
+              {error}
+            </ThemedText>
+          )}
+          {saved && (
+            <ThemedText themeColor="positive" accessibilityRole="alert">
+              Expense saved.
+            </ThemedText>
+          )}
+
+          <Button
+            label={isSaving ? 'Saving…' : saved ? 'Saved' : 'Save expense'}
+            onPress={handleSave}
+            disabled={isSaving || saved}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <Modal
+        visible={isDatePickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDatePickerVisible(false)}>
+        <Pressable style={styles.dialogBackdrop} onPress={() => setDatePickerVisible(false)}>
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.calendarCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}>
+            <View style={styles.calendarHeader}>
+              <Pressable
+                onPress={() => shiftCalendarMonth(-1)}
+                accessibilityRole="button"
+                accessibilityLabel="Previous month"
+                style={({ pressed }) => [
+                  styles.calendarNavButton,
+                  { borderColor: theme.border },
+                  pressed && styles.pressed,
+                ]}>
+                <ThemedText type="smallBold">‹</ThemedText>
+              </Pressable>
+              <ThemedText type="smallBold">{calendarHeaderLabel}</ThemedText>
+              <Pressable
+                onPress={() => shiftCalendarMonth(1)}
+                accessibilityRole="button"
+                accessibilityLabel="Next month"
+                style={({ pressed }) => [
+                  styles.calendarNavButton,
+                  { borderColor: theme.border },
+                  pressed && styles.pressed,
+                ]}>
+                <ThemedText type="smallBold">›</ThemedText>
+              </Pressable>
+            </View>
+
+            <View style={styles.calendarWeekRow}>
+              {WEEKDAY_HEADERS.map((wd) => (
+                <View key={wd} style={styles.calendarCell}>
+                  <ThemedText type="label" themeColor="textSecondary">
+                    {wd}
+                  </ThemedText>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {calendarCells.map((day, idx) => {
+                if (day === null) {
+                  return <View key={`empty-${idx}`} style={styles.calendarCell} />;
+                }
+                const cellDate = localDateString(
+                  new Date(calendarMonth.year, calendarMonth.monthIndex, day),
+                );
+                const selected = cellDate === dateInput;
+                const isToday = cellDate === todayDate;
+                return (
+                  <Pressable
+                    key={cellDate}
+                    onPress={() => {
+                      setDateInput(cellDate);
+                      setDatePickerVisible(false);
+                      resetDirtyState();
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    style={({ pressed }) => [
+                      styles.calendarCell,
+                      styles.calendarDayButton,
+                      isToday && !selected && { borderWidth: 1, borderColor: theme.primary },
+                      selected && { backgroundColor: theme.primary },
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText
+                      type={selected ? 'smallBold' : 'small'}
+                      themeColor={selected ? 'primaryForeground' : 'text'}>
+                      {String(day)}
                     </ThemedText>
-                  )}
-                </View>
-              )}
+                  </Pressable>
+                );
+              })}
             </View>
-
-            <View style={styles.fieldGroup}>
-              <ThemedText type="label">Date</ThemedText>
-              <View style={styles.chipRow}>
-                {[
-                  { label: 'Today', value: shiftDateInput(0) },
-                  { label: 'Yesterday', value: shiftDateInput(-1) },
-                ].map((preset) => {
-                  const selected = dateInput.trim() === preset.value;
-                  return (
-                    <Pressable
-                      key={preset.label}
-                      onPress={() => {
-                        setDateInput(preset.value);
-                        resetDirtyState();
-                      }}
-                      disabled={isSaving}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.chip,
-                        { borderColor: theme.border },
-                        selected && { backgroundColor: theme.primary, borderColor: theme.primary },
-                        pressed && styles.pressed,
-                        isSaving && styles.disabled,
-                      ]}>
-                      <ThemedText type="small" themeColor={selected ? 'primaryForeground' : 'text'}>
-                        {preset.label}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Input
-                value={dateInput}
-                onChangeText={(value) => {
-                  setDateInput(value);
-                  resetDirtyState();
-                }}
-                editable={!isSaving}
-                placeholder="YYYY-MM-DD"
-                accessibilityLabel="Expense date"
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <ThemedText type="label">Payment method (optional)</ThemedText>
-              <View style={styles.chipRow}>
-                {paymentMethodPresets.map((preset) => {
-                  const selected = paymentMethod.trim().toLowerCase() === preset.toLowerCase();
-                  return (
-                    <Pressable
-                      key={preset}
-                      onPress={() => {
-                        setPaymentMethod(selected ? '' : preset);
-                        resetDirtyState();
-                      }}
-                      disabled={isSaving}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected, disabled: isSaving }}
-                      style={({ pressed }) => [
-                        styles.chip,
-                        { borderColor: theme.border },
-                        selected && { backgroundColor: theme.primary, borderColor: theme.primary },
-                        pressed && styles.pressed,
-                        isSaving && styles.disabled,
-                      ]}>
-                      <ThemedText type="small" themeColor={selected ? 'primaryForeground' : 'text'}>
-                        {preset}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Input
-                value={paymentMethod}
-                onChangeText={(value) => {
-                  setPaymentMethod(value);
-                  resetDirtyState();
-                }}
-                editable={!isSaving}
-                placeholder="e.g. UPI, HDFC Card, Cash"
-                accessibilityLabel="Payment method"
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <ThemedText type="label">Money source</ThemedText>
-              {sourcesError ? (
-                <ThemedText themeColor="destructive" accessibilityRole="alert">
-                  {sourcesError}
-                </ThemedText>
-              ) : sources.length === 0 ? (
-                <ThemedText type="small" themeColor="textSecondary">
-                  Add a money source first to record an expense.
-                </ThemedText>
-              ) : (
-                <View style={styles.optionGroup}>
-                  {sources.map((item) => {
-                    const selected = sourceId === item.id;
-                    return (
-                      <Pressable
-                        key={item.id}
-                        onPress={() => {
-                          setSourceId(item.id);
-                          resetDirtyState();
-                        }}
-                        disabled={isSaving}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: selected, disabled: isSaving }}
-                        style={({ pressed }) => [
-                          styles.option,
-                          { borderColor: theme.border },
-                          selected && { borderColor: theme.primary, backgroundColor: theme.backgroundElement },
-                          pressed && styles.pressed,
-                          isSaving && styles.disabled,
-                        ]}>
-                        <ThemedText type="smallBold">{item.name}</ThemedText>
-                        <ThemedText type="small" themeColor="textSecondary">
-                          {item.currencyCode} · {selected ? 'Selected' : 'Use this source'}
-                        </ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <ThemedText type="label">Description (optional)</ThemedText>
-              <Input
-                value={description}
-                onChangeText={(value) => {
-                  setDescription(value);
-                  resetDirtyState();
-                }}
-                editable={!isSaving}
-                placeholder="What was this for?"
-                placeholderTextColor={theme.textSecondary}
-                multiline
-                numberOfLines={3}
-                accessibilityLabel="Expense description"
-                style={styles.descriptionInput}
-              />
-            </View>
-
-            {error && (
-              <ThemedText themeColor="destructive" accessibilityRole="alert">
-                {error}
-              </ThemedText>
-            )}
-            {saved && (
-              <ThemedText themeColor="positive" accessibilityRole="alert">
-                Expense saved.
-              </ThemedText>
-            )}
-
-            <Button
-              label={isSaving ? 'Saving…' : saved ? 'Saved' : 'Save expense'}
-              onPress={handleSave}
-              disabled={isSaving || saved}
-            />
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </SafeAreaProvider>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   keyboardView: { flex: 1 },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
-  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.two },
-  headerText: { flex: 1 },
-  closeButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radii.medium },
+  handleWrap: {
+    alignItems: 'center',
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.one,
+  },
+  handleHitArea: {
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.one,
+    alignItems: 'center',
+  },
+  dragHandle: {
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+  },
+  content: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.five,
+  },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
-  amountCard: { gap: Spacing.two },
-  amountRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  amountInput: { flex: 1, fontSize: 32, lineHeight: 38, fontWeight: '700', padding: 0 },
-  fieldGroup: { gap: Spacing.two },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderRadius: Radii.medium, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two },
-  customCategoryBox: { gap: Spacing.one },
-  customCategoryRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  customCategoryInput: { flex: 1 },
-  optionGroup: { gap: Spacing.two },
-  option: { borderWidth: 1, borderRadius: Radii.medium, padding: Spacing.three, gap: Spacing.one },
-  descriptionInput: { minHeight: 88, textAlignVertical: 'top' },
+  amountCard: {
+    borderRadius: Radii.small,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  amountSplitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  amountLeft: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  amountRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one + 2 },
+  currencyPrefix: { fontWeight: '500' },
+  amountInput: {
+    flex: 1,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '500',
+    padding: 0,
+    fontVariant: ['tabular-nums'],
+  },
+  sourceSummaryChip: {
+    maxWidth: 148,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one + 2,
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  sourceSummaryTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sourceSummaryName: {
+    flexShrink: 1,
+  },
+  warningBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one + 2,
+  },
+  warningText: { flex: 1 },
+  fieldGroup: { gap: Spacing.one + 2 },
+  selectTrigger: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  selectTriggerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flex: 1,
+    minWidth: 0,
+  },
+  selectIconBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  datePresetRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  datePresetChip: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.two,
+  },
+  advancedToggle: {
+    minHeight: 42,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.three,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  advancedBox: {
+    borderRadius: Radii.small,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  descriptionInput: { minHeight: 60, textAlignVertical: 'top' },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
+  dialogBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.four,
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 340,
+    maxHeight: '70%',
+    borderRadius: Radii.small,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  dialogTitle: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+  },
+  dialogScroll: {
+    maxHeight: 320,
+  },
+  dialogOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    minHeight: 48,
+    gap: Spacing.two,
+  },
+  dialogOptionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flex: 1,
+    minWidth: 0,
+  },
+  dialogOptionText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  dialogOptionRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  selectedDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
+  },
+  calendarCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: Radii.small,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  calendarNavButton: {
+    width: 34,
+    height: 34,
+    borderRadius: Radii.small,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarCell: {
+    width: '14.2857%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayButton: {
+    borderRadius: Radii.small,
+  },
 });

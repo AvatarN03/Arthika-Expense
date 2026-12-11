@@ -7,6 +7,8 @@ import { useTheme } from '@/hooks/use-theme';
 import { ThemedText } from '../themed-text';
 
 export type AppIconName =
+  | 'home'
+  | 'list'
   | 'bank'
   | 'cash'
   | 'wallet'
@@ -23,11 +25,16 @@ export type AppIconName =
   | 'filter'
   | 'calendar'
   | 'lock'
+  | 'settings'
+  | 'chevron-left'
   | 'chevron-right'
   | 'chart'
-  | 'category';
+  | 'category'
+  | 'more';
 
 const ICON_MAP = {
+  home: { ios: 'house', android: 'home', web: 'home', glyph: 'H' },
+  list: { ios: 'list.bullet', android: 'list', web: 'list', glyph: '≡' },
   bank: { ios: 'building.columns', android: 'account_balance', web: 'account_balance', glyph: 'B' },
   cash: { ios: 'banknote', android: 'payments', web: 'payments', glyph: '₹' },
   wallet: { ios: 'wallet.bifold', android: 'account_balance_wallet', web: 'account_balance_wallet', glyph: 'W' },
@@ -44,9 +51,12 @@ const ICON_MAP = {
   filter: { ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list', glyph: '=' },
   calendar: { ios: 'calendar', android: 'event', web: 'event', glyph: 'C' },
   lock: { ios: 'lock', android: 'lock', web: 'lock', glyph: 'L' },
+  settings: { ios: 'gearshape', android: 'settings', web: 'settings', glyph: 'S' },
+  'chevron-left': { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left', glyph: '‹' },
   'chevron-right': { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right', glyph: '›' },
   chart: { ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart', glyph: '▊' },
   category: { ios: 'tag', android: 'label', web: 'label', glyph: '#' },
+  more: { ios: 'ellipsis', android: 'more_vert', web: 'more_vert', glyph: '⋮' },
 } as const;
 
 type AppIconProps = {

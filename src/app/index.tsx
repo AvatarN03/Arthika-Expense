@@ -1,64 +1,75 @@
-import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useCallback, useMemo, useState } from 'react';
 
+import { ShortfallWarningsCard } from '@/components/emis/shortfall-warnings-card';
+import { ExpenseDetailModal } from '@/components/expenses/expense-detail-modal';
+import { UpdateBalancePickerModal } from '@/components/sources/update-balance-picker-modal';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { AddExpenseForm } from '@/components/expenses/add-expense-form';
-import { ExpenseDetailModal } from '@/components/expenses/expense-detail-modal';
-import { ShortfallWarningsCard } from '@/components/emis/shortfall-warnings-card';
-import { NotificationCentreModal } from '@/components/notifications/notification-centre-modal';
-import { UpdateBalancePickerModal } from '@/components/sources/update-balance-picker-modal';
-import { TransferForm } from '@/components/transfers/transfer-form';
 import { AmountDisplay } from '@/components/ui/amount-display';
-import { IconBadge, type AppIconName } from '@/components/ui/app-icon';
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { BreakdownBarChart } from '@/components/ui/breakdown-bar-chart';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { Radii, Spacing } from '@/constants/theme';
+import { Radii, Spacing, type ThemeColor } from '@/constants/theme';
 import { useAppLock } from '@/contexts/app-lock-context';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
-import { createEmiScheduleRepository, type EmiSchedule } from '@/database/repositories/emi-schedules';
-import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
+import {
+  HOME_SNAPSHOT_TIMELINES,
+} from '@/database/repositories/display-preferences';
+import {
+  createEmiScheduleRepository,
+  type EmiSchedule,
+} from '@/database/repositories/emi-schedules';
+import {
+  createMoneySourceRepository,
+  type MoneySource,
+} from '@/database/repositories/money-sources';
+import { createSourceVisibilityRepository } from '@/database/repositories/source-visibility';
 import {
   createReminderPreferencesRepository,
-  DEFAULT_REMINDER_PREFERENCES,
-  type ReminderPreferences,
 } from '@/database/repositories/reminder-preferences';
 import {
   createTransactionRepository,
   type EmiPayment,
   type Transaction,
   type TransactionLedgerEntry,
+  type TransactionType,
 } from '@/database/repositories/transactions';
 import { calculateTrackedBalances } from '@/domain/balance';
 import {
-  DEFAULT_COMMITMENT_HORIZON_DAYS,
+  buildBreakdownSegments,
+  buildCashFlowTimelineBars,
+  getSpendingTimelineBounds,
+  HOME_SNAPSHOT_TIMELINE_LABELS,
+} from '@/domain/chart-data';
+import {
   addDaysToYyyyMmDd,
-  calculateAvailableAfterCommitments,
   calculateEmiCommitments,
   calculateSourceShortfalls,
+  DEFAULT_COMMITMENT_HORIZON_DAYS,
   emiOccurrenceKey,
 } from '@/domain/emi-commitments';
-import { buildBreakdownSegments } from '@/domain/chart-data';
-import { buildNotificationCentreItems } from '@/domain/notification-centre';
 import {
-  calculateMonthlySpendingTotals,
   listUpcomingEmiPreview,
   localMonthBounds,
 } from '@/domain/spending-summary';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 import { formatMinor } from '@/lib/money';
-import { notificationService } from '@/services/notifications';
-import type { NotificationPermissionState } from '@/services/notifications-core';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
 function formatActivityDate(occurredAt: string): string {
@@ -73,63 +84,99 @@ function formatHorizonDate(yyyyMmDd: string): string {
   return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
+function activityAccentColor(activity: Transaction): ThemeColor {
+  if (activity.type === 'expense') return 'destructive';
+  if (activity.type === 'transfer') return 'info';
+  return 'warning';
+}
+
+function activityTitle(activity: Transaction): string {
+  if (activity.isVoided) {
+    return `${activity.description ?? activity.category ?? activity.type} · Voided`;
+  }
+  if (activity.description) return activity.description;
+  if (activity.type === 'expense') return activity.category ?? 'Expense';
+  if (activity.type === 'transfer') return 'Transfer';
+  return 'Balance adjustment';
+}
+
 export default function HomeScreen() {
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const sourceVisibilityRepository = useMemo(
+    () => createSourceVisibilityRepository(client),
+    [client],
+  );
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
+  const [allActiveSources, setAllActiveSources] = useState<MoneySource[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [recent, setRecent] = useState<Transaction[]>([]);
-  const [monthExpenses, setMonthExpenses] = useState<Transaction[]>([]);
+  const [monthTransactions, setMonthTransactions] = useState<Transaction[]>([]);
+  const [timelineTransactions, setTimelineTransactions] = useState<Transaction[]>([]);
   const [activeSchedules, setActiveSchedules] = useState<EmiSchedule[]>([]);
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
-  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
-  const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isAddExpenseVisible, setAddExpenseVisible] = useState(false);
-  const [isTransferVisible, setTransferVisible] = useState(false);
   const [isUpdatePickerVisible, setUpdatePickerVisible] = useState(false);
-  const [isNotificationsVisible, setNotificationsVisible] = useState(false);
+  const [isTimelineMenuVisible, setTimelineMenuVisible] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const { resolvedColorScheme: scheme, defaultCurrency: preferredCurrency } = useAppPreferences();
+
+  const {
+    defaultCurrency: preferredCurrency,
+    homeSnapshotTimeline,
+    setHomeSnapshotTimeline,
+    dataRevision,
+  } = useAppPreferences();
   const theme = useTheme();
-  const reducedMotion = useReducedMotion();
   const { hasPin } = useAppLock();
-  const { isPrivacyEnabled, togglePrivacy, formatAmount, formatSignedAmount } = usePrivacy();
+  const {
+    isPrivacyEnabled,
+    formatAmount,
+    formatCompactAmount,
+    formatSignedAmount,
+  } = usePrivacy();
   const redactReminderAmounts = isPrivacyEnabled || hasPin;
-  const { width, fontScale } = useWindowDimensions();
-  const stackSummaries = width < 360 || fontScale > 1.2;
+  const { height: windowHeight } = useWindowDimensions();
+  const snapshotCardMinHeight = Math.round(Math.min(Math.max(windowHeight * 0.44, 300), 440));
+  const lastRevisionRef = useRef(dataRevision);
 
   const loadHomeData = useCallback((isCancelled?: () => boolean) => {
     const monthBounds = localMonthBounds();
+    const timelineBounds = getSpendingTimelineBounds(homeSnapshotTimeline);
     return Promise.all([
       sourceRepository.list(),
+      sourceVisibilityRepository.listHiddenIds(),
       transactionRepository.listLedgerEntries(),
       transactionRepository.list({ limit: 5 }),
       transactionRepository.listByDateRange({
         fromIso: monthBounds.startUtcIso,
         toIso: monthBounds.endUtcIso,
-        type: 'expense',
+        includeVoided: false,
+      }),
+      transactionRepository.listByDateRange({
+        fromIso: timelineBounds.fromIso,
+        toIso: timelineBounds.toIso,
         includeVoided: false,
       }),
       emiRepository.list({ status: 'active' }),
       transactionRepository.listAllEmiPayments(),
       preferencesRepository.get(),
-      notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
-    ]).then(([sourceList, entries, activity, monthList, schedules, payments, prefs, permission]) => {
+    ]).then(([sourceList, hiddenIds, entries, activity, monthList, timelineList, schedules, payments, prefs]) => {
       if (isCancelled?.()) return;
-      setSources(sourceList);
+      const hiddenSet = new Set(hiddenIds);
+      const visibleList = sourceList.filter((item) => !hiddenSet.has(item.id));
+      setAllActiveSources(sourceList);
+      setSources(visibleList);
       setLedgerEntries(entries);
       setRecent(activity);
-      setMonthExpenses(monthList);
+      setMonthTransactions(monthList);
+      setTimelineTransactions(timelineList);
       setActiveSchedules(schedules);
       setEmiPayments(payments);
-      setReminderPrefs(prefs);
-      setNotificationStatus(permission);
       setLoadError(null);
       void syncAllRemindersFromData({
         schedules,
@@ -141,11 +188,11 @@ export default function HomeScreen() {
       }).catch(() => {});
     }).catch((cause: unknown) => {
       if (isCancelled?.()) return;
-      setLoadError(cause instanceof Error ? cause.message : 'Unable to load your money.');
+      setLoadError(cause instanceof Error ? cause.message : 'Unable to load overview.');
     }).finally(() => {
       if (!isCancelled?.()) setIsLoading(false);
     });
-  }, [sourceRepository, transactionRepository, emiRepository, preferencesRepository, redactReminderAmounts]);
+  }, [sourceRepository, sourceVisibilityRepository, transactionRepository, emiRepository, preferencesRepository, redactReminderAmounts, homeSnapshotTimeline]);
 
   useFocusEffect(
     useCallback(() => {
@@ -154,6 +201,14 @@ export default function HomeScreen() {
       return () => { active = false; };
     }, [loadHomeData]),
   );
+
+  useEffect(() => {
+    if (lastRevisionRef.current === dataRevision) return;
+    lastRevisionRef.current = dataRevision;
+    let active = true;
+    void loadHomeData(() => !active);
+    return () => { active = false; };
+  }, [dataRevision, loadHomeData]);
 
   function refresh() {
     setIsLoading(true);
@@ -168,32 +223,23 @@ export default function HomeScreen() {
       ledgerEntries.filter((entry) => activeIds.has(entry.sourceId)),
     );
   }, [sources, ledgerEntries]);
+
   const balanceById = useMemo(
     () => new Map(activeBalances.sources.map((balance) => [balance.sourceId, balance])),
     [activeBalances],
   );
   const sourceNameById = useMemo(
-    () => new Map(sources.map((source) => [source.id, source.name])),
-    [sources],
+    () => new Map(allActiveSources.map((source) => [source.id, source.name])),
+    [allActiveSources],
   );
   const sourceCurrencyById = useMemo(
-    () => new Map(sources.map((source) => [source.id, source.currencyCode])),
-    [sources],
+    () => new Map(allActiveSources.map((source) => [source.id, source.currencyCode])),
+    [allActiveSources],
   );
-  const currentMonth = localMonthBounds();
-  const monthlySpending = useMemo(
-    () =>
-      calculateMonthlySpendingTotals({
-        transactions: monthExpenses,
-        sourceCurrencyById,
-        year: currentMonth.year,
-        monthIndex: currentMonth.monthIndex,
-      }),
-    [monthExpenses, sourceCurrencyById, currentMonth.year, currentMonth.monthIndex],
-  );
-  const totalMonthExpenseCount = useMemo(
-    () => monthlySpending.reduce((sum, item) => sum + item.expenseCount, 0),
-    [monthlySpending],
+
+  const monthExpenses = useMemo(
+    () => monthTransactions.filter((tx) => tx.type === 'expense'),
+    [monthTransactions],
   );
 
   const today = new Date().toLocaleDateString('en-CA');
@@ -211,21 +257,9 @@ export default function HomeScreen() {
       }),
     [activeSchedules, paidKeys, horizonEndDate],
   );
-  const availability = useMemo(
-    () => calculateAvailableAfterCommitments(activeBalances.totals, commitments),
-    [activeBalances.totals, commitments],
-  );
   const shortfalls = useMemo(
     () => calculateSourceShortfalls(activeBalances.sources, commitments),
     [activeBalances.sources, commitments],
-  );
-  const shortfallBySourceId = useMemo(
-    () => new Map(shortfalls.map((item) => [`${item.sourceId}\0${item.currencyCode}`, item])),
-    [shortfalls],
-  );
-  const totalUnpaidCount = useMemo(
-    () => commitments.totals.reduce((sum, item) => sum + item.unpaidOccurrenceCount, 0),
-    [commitments],
   );
   const upcomingPreview = useMemo(
     () =>
@@ -238,38 +272,61 @@ export default function HomeScreen() {
       }),
     [activeSchedules, paidKeys, today],
   );
-  const notificationItems = useMemo(
+
+  const primaryCurrency = activeBalances.totals[0]?.currencyCode ?? preferredCurrency;
+  const primaryTotal = activeBalances.totals.find((entry) => entry.currencyCode === primaryCurrency);
+  const secondaryTotals = activeBalances.totals.filter((entry) => entry.currencyCode !== primaryCurrency);
+
+  const snapshotCommitted = commitments.totals.find((entry) => entry.currencyCode === primaryCurrency)?.committedMinor ?? 0;
+  const totalUnpaidCount = commitments.totals.reduce((sum, item) => sum + item.unpaidOccurrenceCount, 0);
+  const cashFlowChart = useMemo(
     () =>
-      buildNotificationCentreItems({
-        schedules: activeSchedules,
+      buildCashFlowTimelineBars({
+        timeline: homeSnapshotTimeline,
+        transactions: timelineTransactions,
         sources,
-        ledgerEntries,
-        paidOccurrences: paidKeys,
-        reminderPreferences: reminderPrefs,
-        permissionStatus: notificationStatus,
-        today,
+        currencyCode: primaryCurrency,
       }),
-    [activeSchedules, sources, ledgerEntries, paidKeys, reminderPrefs, notificationStatus, today],
+    [homeSnapshotTimeline, timelineTransactions, sources, primaryCurrency],
   );
-  const defaultCurrency = sources[0]?.currencyCode ?? preferredCurrency;
+  const timelineLabel = HOME_SNAPSHOT_TIMELINE_LABELS[homeSnapshotTimeline];
+
+  const primaryCashSource = useMemo(
+    () => sources.find((source) => source.type === 'cash') ?? null,
+    [sources],
+  );
+  const cashMetrics = useMemo(() => {
+    if (!primaryCashSource) return null;
+    const expectedMinor =
+      balanceById.get(primaryCashSource.id)?.balanceMinor ?? primaryCashSource.openingBalanceMinor;
+    let spentMinor = 0;
+    let transferredInMinor = 0;
+    for (const tx of monthTransactions) {
+      if (tx.sourceId !== primaryCashSource.id) continue;
+      if (tx.type === 'expense' && tx.direction === 'debit') spentMinor += tx.amountMinor;
+      if (tx.type === 'transfer' && tx.direction === 'credit') transferredInMinor += tx.amountMinor;
+    }
+    return { source: primaryCashSource, expectedMinor, spentMinor, transferredInMinor };
+  }, [primaryCashSource, balanceById, monthTransactions]);
+
   const spendingChart = useMemo(
     () =>
       buildBreakdownSegments(
         monthExpenses
-          .filter((tx) => (sourceCurrencyById.get(tx.sourceId) ?? defaultCurrency) === defaultCurrency)
+          .filter((tx) => (sourceCurrencyById.get(tx.sourceId) ?? primaryCurrency) === primaryCurrency)
           .map((tx) => {
             const label = tx.category ?? 'Uncategorized';
             return { id: label.toLowerCase(), label, valueMinor: tx.amountMinor };
           }),
         { maxSegments: 5 },
       ),
-    [monthExpenses, sourceCurrencyById, defaultCurrency],
+    [monthExpenses, sourceCurrencyById, primaryCurrency],
   );
   const sourceChart = useMemo(
     () =>
       buildBreakdownSegments(
         sources
-          .filter((source) => source.currencyCode === defaultCurrency)
+          .filter((source) => source.currencyCode === primaryCurrency)
           .map((source) => ({
             id: source.id,
             label: source.name,
@@ -277,114 +334,25 @@ export default function HomeScreen() {
           })),
         { maxSegments: 5 },
       ),
-    [sources, balanceById, defaultCurrency],
+    [sources, balanceById, primaryCurrency],
   );
 
-  function handleSheetClose() {
-    setAddExpenseVisible(false);
-    refresh();
-  }
+  const hasInsightsData = spendingChart.segments.length > 0 || sourceChart.segments.length > 0;
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
-        <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.headerRow}>
-            <View style={styles.header}>
-              <Image
-                source={scheme === 'dark'
-                  ? require('@/assets/images/arthika-logo-horizontal-reversed.png')
-                  : require('@/assets/images/arthika-logo-horizontal-color.png')}
-                contentFit="contain"
-                style={styles.logo}
-                accessibilityLabel="ARTHIKA"
-              />
-              <ThemedText type="small" themeColor="textSecondary">
-                {isLoading ? 'Refreshing…' : 'Overview'}
-              </ThemedText>
-            </View>
-            <View style={styles.headerActions}>
-              <Pressable
-                onPress={() => setNotificationsVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  notificationItems.length > 0
-                    ? `Notifications, ${notificationItems.length} item${notificationItems.length === 1 ? '' : 's'}`
-                    : 'Notifications'
-                }
-                accessibilityHint="Opens the in-app notification centre"
-                style={({ pressed }) => [
-                  styles.privacyButton,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: notificationItems.length > 0 ? theme.warning : theme.border,
-                  },
-                  pressed && styles.pressed,
-                ]}>
-                <SymbolView
-                  name={{
-                    ios: 'bell',
-                    android: 'notifications',
-                    web: 'notifications',
-                  }}
-                  size={20}
-                  tintColor={notificationItems.length > 0 ? theme.warning : theme.textSecondary}
-                  fallback={
-                    <ThemedText type="smallBold" themeColor="textSecondary">
-                      Alerts
-                    </ThemedText>
-                  }
-                />
-                {notificationItems.length > 0 && (
-                  <View style={[styles.badgeCount, { backgroundColor: theme.warning }]}>
-                    <ThemedText type="label" themeColor="primaryForeground">
-                      {notificationItems.length > 9 ? '9+' : notificationItems.length}
-                    </ThemedText>
-                  </View>
-                )}
-              </Pressable>
-              <Pressable
-                onPress={togglePrivacy}
-                accessibilityRole="button"
-                accessibilityLabel={isPrivacyEnabled ? 'Show amounts' : 'Hide amounts'}
-                accessibilityHint="Toggles masking for balances and transaction amounts"
-                accessibilityState={{ selected: isPrivacyEnabled }}
-                style={({ pressed }) => [
-                  styles.privacyButton,
-                  {
-                    backgroundColor: isPrivacyEnabled ? theme.backgroundSelected : theme.surface,
-                    borderColor: isPrivacyEnabled ? theme.primary : theme.border,
-                  },
-                  pressed && styles.pressed,
-                ]}>
-                <SymbolView
-                  name={{
-                    ios: isPrivacyEnabled ? 'eye.slash' : 'eye',
-                    android: isPrivacyEnabled ? 'visibility_off' : 'visibility',
-                    web: isPrivacyEnabled ? 'visibility_off' : 'visibility',
-                  }}
-                  size={20}
-                  tintColor={isPrivacyEnabled ? theme.primary : theme.textSecondary}
-                  fallback={
-                    <ThemedText type="smallBold" themeColor={isPrivacyEnabled ? 'primary' : 'textSecondary'}>
-                      {isPrivacyEnabled ? 'Show' : 'Hide'}
-                    </ThemedText>
-                  }
-                />
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.greeting}>
-            <ThemedText type="title">Your money</ThemedText>
-          </View>
+      <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}>
 
           {isLoading && sources.length === 0 && recent.length === 0 ? (
             <Card style={styles.messageCard}>
               <View style={styles.loadingRow}>
                 <ActivityIndicator color={theme.primary} />
                 <ThemedText type="small" themeColor="textSecondary">
-                  Loading your money…
+                  Loading overview…
                 </ThemedText>
               </View>
             </Card>
@@ -397,403 +365,555 @@ export default function HomeScreen() {
             </Card>
           ) : (
             <>
-              <Card variant="hero" style={styles.balanceCard}>
-                {activeBalances.totals.length === 0 ? (
-                  <AmountDisplay label="Total tracked balance" amount="—" />
-                ) : (
-                  activeBalances.totals.map((total) => (
+              {/* Minimalist Editorial Balance Hero with Subtle Underline */}
+              <View style={[styles.heroSection, { borderBottomColor: theme.border }]}>
+                <View style={styles.heroMainRow}>
+                  <View style={styles.heroAmountCol}>
                     <AmountDisplay
-                      key={total.currencyCode}
-                      label={activeBalances.totals.length > 1
-                        ? `Total tracked balance · ${total.currencyCode}`
-                        : 'Total tracked balance'}
-                      amount={formatMinor(total.totalMinor, total.currencyCode)}
+                      size="hero"
+                      themeColor="text"
+                      amount={
+                        primaryTotal
+                          ? formatMinor(primaryTotal.totalMinor, primaryTotal.currencyCode)
+                          : formatMinor(0, primaryCurrency)
+                      }
                     />
-                  ))
-                )}
-                <ThemedText type="small" themeColor="textSecondary">
-                  {sources.length === 0
-                    ? 'Add a money source to start tracking'
-                    : `Across ${sources.length} active source${sources.length === 1 ? '' : 's'}`}
-                </ThemedText>
 
-                <View style={[styles.heroDivider, { backgroundColor: theme.border }]} />
-
-                <View style={[styles.summaryRow, stackSummaries && styles.stacked]}>
-                  <View style={styles.heroMetric}>
-                    <ThemedText type="label" themeColor="textSecondary">
-                      {`Available (${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
-                    </ThemedText>
-                    {availability.length === 0 ? (
-                      <ThemedText type="smallBold">—</ThemedText>
-                    ) : (
-                      availability.map((entry) => (
-                        <ThemedText
-                          key={entry.currencyCode}
-                          type="heading"
-                          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                          {formatAmount(entry.availableMinor, entry.currencyCode)}
-                        </ThemedText>
-                      ))
-                    )}
-                    <ThemedText type="label" themeColor="textSecondary">
-                      {`After ${totalUnpaidCount} EMI${totalUnpaidCount === 1 ? '' : 's'} due by ${formatHorizonDate(horizonEndDate)}`}
-                    </ThemedText>
-                  </View>
-
-                  <View style={styles.heroMetric}>
-                    <ThemedText type="label" themeColor="textSecondary">
-                      {`Spent in ${currentMonth.monthLabel}`}
-                    </ThemedText>
-                    {monthlySpending.length === 0 ? (
+                    {secondaryTotals.length > 0 && (
                       <ThemedText
-                        type="heading"
-                        accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                        {formatAmount(0, defaultCurrency)}
+                        type="smallBold"
+                        themeColor="textSecondary"
+                        accessibilityLabel={isPrivacyEnabled ? 'Additional balances hidden' : undefined}>
+                        {secondaryTotals
+                          .map((item) => formatAmount(item.totalMinor, item.currencyCode))
+                          .join(' · ')}
                       </ThemedText>
-                    ) : (
-                      monthlySpending.map((entry) => (
-                        <ThemedText
-                          key={entry.currencyCode}
-                          type="heading"
-                          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                          {formatAmount(entry.spentMinor, entry.currencyCode)}
-                        </ThemedText>
-                      ))
                     )}
-                    <ThemedText type="label" themeColor="textSecondary">
-                      {totalMonthExpenseCount === 0
-                        ? 'Transfers excluded'
-                        : `${totalMonthExpenseCount} expense${totalMonthExpenseCount === 1 ? '' : 's'} recorded`}
-                    </ThemedText>
+
+                    {sources.length === 0 && (
+                      <ThemedText type="small" themeColor="textSecondary">
+                        No money sources added yet
+                      </ThemedText>
+                    )}
                   </View>
-                </View>
 
-                {commitments.totals.length > 0 && (
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {`Committed next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days: ${commitments.totals
-                      .map((total) => formatAmount(total.committedMinor, total.currencyCode))
-                      .join(' · ')}`}
-                  </ThemedText>
-                )}
-              </Card>
-
-              <ShortfallWarningsCard
-                shortfalls={shortfalls}
-                sourceNameById={sourceNameById}
-                horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
-                horizonEndDateLabel={formatHorizonDate(horizonEndDate)}
-              />
-
-              <View style={styles.quickActionRow}>
-                {[
-                  {
-                    key: 'expense',
-                    label: 'Add expense',
-                    icon: 'add' as AppIconName,
-                    primary: true,
-                    onPress: () => setAddExpenseVisible(true),
-                  },
-                  {
-                    key: 'transfer',
-                    label: 'Transfer',
-                    icon: 'swap' as AppIconName,
-                    primary: false,
-                    onPress: () => setTransferVisible(true),
-                  },
-                  {
-                    key: 'balance',
-                    label: 'Update balance',
-                    icon: 'sync' as AppIconName,
-                    primary: false,
-                    onPress: () => setUpdatePickerVisible(true),
-                  },
-                ].map((action) => (
-                  <Pressable
-                    key={action.key}
-                    onPress={action.onPress}
-                    accessibilityRole="button"
-                    style={({ pressed }) => [
-                      styles.quickActionTile,
-                      {
-                        backgroundColor: action.primary ? theme.primary : theme.surface,
-                        borderColor: action.primary ? theme.primary : theme.border,
-                      },
-                      pressed && styles.pressed,
-                    ]}>
-                    <IconBadge
-                      name={action.icon}
-                      colorKey={action.primary ? 'primary' : 'primary'}
-                      backgroundKey={action.primary ? 'surface' : 'backgroundElement'}
-                      size={32}
-                    />
-                    <ThemedText
-                      type="label"
-                      themeColor={action.primary ? 'primaryForeground' : 'text'}
-                      style={styles.quickActionLabel}
-                      numberOfLines={2}>
-                      {action.label}
-                    </ThemedText>
-                  </Pressable>
-                ))}
-              </View>
-
-              <View style={styles.section}>
-                <SectionHeader title="Insights" />
-                <BreakdownBarChart
-                  title={`Spending by category · ${currentMonth.monthLabel}`}
-                  subtitle={defaultCurrency}
-                  segments={spendingChart.segments}
-                  currencyCode={defaultCurrency}
-                  emptyMessage={`Record an expense in ${defaultCurrency} to see your category split.`}
-                />
-                {sources.length > 0 && (
-                  <BreakdownBarChart
-                    title="Money across sources"
-                    subtitle={defaultCurrency}
-                    segments={sourceChart.segments}
-                    currencyCode={defaultCurrency}
-                    emptyMessage="Sources with positive balances appear here."
-                  />
-                )}
-              </View>
-
-              <View style={styles.section}>
-                <SectionHeader
-                  title="Upcoming commitments"
-                  accessory={
-                    <Pressable
-                      onPress={() => router.push('/emis')}
-                      accessibilityRole="button"
-                      accessibilityLabel="View all upcoming EMIs"
-                      style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
-                      <ThemedText type="link">View all</ThemedText>
-                    </Pressable>
-                  }
-                />
-                {upcomingPreview.items.length === 0 ? (
-                  <Card>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      No upcoming EMI commitments in the next {DEFAULT_COMMITMENT_HORIZON_DAYS} days.
-                    </ThemedText>
-                  </Card>
-                ) : (
-                  <Card style={styles.groupCard}>
-                    {upcomingPreview.items.map((item, index) => {
-                      const statusText =
-                        item.status === 'overdue'
-                          ? 'Overdue'
-                          : item.status === 'due-today'
-                            ? 'Due today'
-                            : `Due ${formatHorizonDate(item.dueDate)}`;
-                      const sourceName = sourceNameById.get(item.sourceId);
-                      return (
-                        <Pressable
-                          key={`${item.scheduleId}-${item.occurrenceNumber}`}
-                          onPress={() => router.push('/emis')}
-                          accessibilityRole="button"
-                          style={({ pressed }) => [
-                            styles.listRow,
-                            index < upcomingPreview.items.length - 1 && {
-                              borderBottomWidth: StyleSheet.hairlineWidth,
-                              borderBottomColor: theme.border,
-                            },
-                            pressed && styles.pressed,
-                          ]}>
-                          <IconBadge
-                            name="calendar"
-                            colorKey={item.status === 'overdue' ? 'destructive' : item.status === 'due-today' ? 'warning' : 'primary'}
-                          />
-                          <View style={styles.rowDetails}>
-                            <View style={styles.rowTitleLine}>
-                              <ThemedText type="smallBold">{item.scheduleName}</ThemedText>
-                              {item.status !== 'upcoming' && (
-                                <StatusBadge
-                                  label={item.status === 'overdue' ? 'Overdue' : 'Due today'}
-                                  tone={item.status === 'overdue' ? 'destructive' : 'warning'}
-                                />
-                              )}
-                            </View>
-                            <ThemedText type="small" themeColor="textSecondary">
-                              {sourceName ? `${statusText} · ${sourceName}` : statusText}
-                            </ThemedText>
-                          </View>
-                          <ThemedText
-                            type="smallBold"
-                            style={styles.tabularAmount}
-                            accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                            {formatAmount(item.amountMinor, item.currencyCode)}
-                          </ThemedText>
-                        </Pressable>
-                      );
-                    })}
-                    {upcomingPreview.totalCount > upcomingPreview.items.length && (
-                      <ThemedText type="small" themeColor="textSecondary" style={styles.moreFooter}>
-                        {`+${upcomingPreview.totalCount - upcomingPreview.items.length} more in next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days`}
-                      </ThemedText>
-                    )}
-                  </Card>
-                )}
-              </View>
-
-              <View style={styles.section}>
-                <SectionHeader
-                  title="Money sources"
-                  accessory={
+                  {sources.length > 0 && (
                     <Pressable
                       onPress={() => router.push('/sources')}
                       accessibilityRole="button"
-                      accessibilityLabel="View all money sources"
-                      style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
-                      <ThemedText type="link">View all</ThemedText>
-                    </Pressable>
-                  }
-                />
-                {sources.length === 0 ? (
-                  <Card>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      No money sources yet. Add one in Money sources.
-                    </ThemedText>
-                  </Card>
-                ) : (
-                  <Card style={styles.groupCard}>
-                    {sources.map((source, index) => {
-                      const balanceMinor = balanceById.get(source.id)?.balanceMinor
-                        ?? source.openingBalanceMinor;
-                      const sourceShortfall = shortfallBySourceId.get(`${source.id}\0${source.currencyCode}`);
-                      return (
+                      accessibilityLabel={`Combined across ${sources.length} active money source${sources.length === 1 ? '' : 's'}`}
+                      accessibilityHint="Opens your money sources"
+                      style={({ pressed }) => [styles.heroSourcesRow, pressed && styles.pressed]}>
+                      {sources.slice(0, 4).map((source, index) => {
+                        const sourceColor: ThemeColor =
+                          source.type === 'bank'
+                            ? 'info'
+                            : source.type === 'cash'
+                              ? 'positive'
+                              : 'accent';
+                        return (
+                          <View
+                            key={source.id}
+                            style={[
+                              styles.heroSourceIcon,
+                              {
+                                backgroundColor: theme.surface,
+                                borderColor: theme.border,
+                                marginLeft: index > 0 ? -8 : 0,
+                                zIndex: sources.length - index,
+                              },
+                            ]}>
+                            <AppIcon name={source.type} size={14} colorKey={sourceColor} />
+                          </View>
+                        );
+                      })}
+                      {sources.length > 4 && (
                         <View
-                          key={source.id}
                           style={[
-                            styles.listRow,
-                            index < sources.length - 1 && {
-                              borderBottomWidth: StyleSheet.hairlineWidth,
-                              borderBottomColor: theme.border,
+                            styles.heroSourceIcon,
+                            styles.heroSourceOverflow,
+                            {
+                              backgroundColor: theme.surface,
+                              borderColor: theme.border,
+                              marginLeft: -8,
                             },
                           ]}>
-                          <IconBadge name={source.type} />
-                          <View style={styles.rowDetails}>
-                            <View style={styles.rowTitleLine}>
-                              <ThemedText type="smallBold">{source.name}</ThemedText>
-                              {sourceShortfall && <StatusBadge label="Shortfall" tone="warning" />}
-                            </View>
-                            <ThemedText type="small" themeColor="textSecondary">
-                              {sourceShortfall
-                                ? `Short ${formatAmount(sourceShortfall.shortfallMinor, sourceShortfall.currencyCode)} · ${source.currencyCode}`
-                                : source.currencyCode}
+                          <ThemedText type="label" themeColor="textSecondary" style={styles.heroSourceOverflowText}>
+                            {`+${sources.length - 4}`}
+                          </ThemedText>
+                        </View>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+
+              {sources.length === 0 ? (
+                <View style={styles.section}>
+                  <SectionHeader
+                    title="Quick setup"
+                    subtitle="Add a source first, or jump straight to EMIs and settings."
+                  />
+                  <Card style={styles.groupCard}>
+                    {[
+                      {
+                        key: 'sources',
+                        icon: 'bank' as AppIconName,
+                        color: 'positive' as ThemeColor,
+                        title: 'Add a money source',
+                        subtitle: 'Track a bank account, physical cash, or wallet',
+                        onPress: () => router.push('/sources'),
+                      },
+                      {
+                        key: 'emis',
+                        icon: 'calendar' as AppIconName,
+                        color: 'warning' as ThemeColor,
+                        title: 'Manage EMIs',
+                        subtitle: 'Set up recurring instalments and due reminders',
+                        onPress: () => router.push('/emis'),
+                      },
+                      {
+                        key: 'settings',
+                        icon: 'settings' as AppIconName,
+                        color: 'info' as ThemeColor,
+                        title: 'Preferences & security',
+                        subtitle: 'Currency, theme, notifications, and app lock',
+                        onPress: () => router.push('/settings'),
+                      },
+                    ].map((item, index) => (
+                      <Pressable
+                        key={item.key}
+                        onPress={item.onPress}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.setupRow,
+                          index > 0 && {
+                            borderTopWidth: StyleSheet.hairlineWidth,
+                            borderTopColor: theme.border,
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <View style={[styles.rowIconBox, { backgroundColor: theme.backgroundElement }]}>
+                          <AppIcon name={item.icon} size={18} colorKey={item.color} />
+                        </View>
+                        <View style={styles.rowDetails}>
+                          <ThemedText type="smallBold">{item.title}</ThemedText>
+                          <ThemedText type="small" themeColor="textSecondary">
+                            {item.subtitle}
+                          </ThemedText>
+                        </View>
+                        <AppIcon name="chevron-right" size={16} colorKey="textSecondary" />
+                      </Pressable>
+                    ))}
+                  </Card>
+                </View>
+              ) : (
+                <>
+                  <ShortfallWarningsCard
+                    shortfalls={shortfalls}
+                    sourceNameById={sourceNameById}
+                    horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
+                    horizonEndDateLabel={formatHorizonDate(horizonEndDate)}
+                  />
+
+                  {cashMetrics && (
+                    <Card style={styles.cashCard}>
+                      <View style={styles.cashHeader}>
+                        <View style={styles.cashTitleGroup}>
+                          <View style={[styles.smallIconBox, { backgroundColor: theme.backgroundElement }]}>
+                            <AppIcon name="cash" size={15} colorKey="positive" />
+                          </View>
+                          <View style={styles.cashTitleText}>
+                            <ThemedText type="smallBold">Cash Tracking</ThemedText>
+                            <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                              {cashMetrics.source.name}
                             </ThemedText>
                           </View>
+                        </View>
+                        <Pressable
+                          onPress={() => setUpdatePickerVisible(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Reconcile cash balance"
+                          style={({ pressed }) => [styles.inlineLink, pressed && styles.pressed]}>
+                          <ThemedText type="smallBold" themeColor="positive">
+                            Reconcile
+                          </ThemedText>
+                        </Pressable>
+                      </View>
+
+                      <View style={styles.cashStatsRow}>
+                        <View style={styles.cashExpected}>
+                          <ThemedText type="label" themeColor="textSecondary">
+                            Expected Cash Balance
+                          </ThemedText>
+                          <ThemedText
+                            type="subtitle"
+                            style={styles.tabularAmount}
+                            accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                            {formatAmount(cashMetrics.expectedMinor, cashMetrics.source.currencyCode)}
+                          </ThemedText>
+                        </View>
+                        <View style={styles.cashFlows}>
+                          <ThemedText
+                            type="label"
+                            themeColor="destructive"
+                            style={styles.tabularAmount}
+                            accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                            {`Spent: ${formatAmount(cashMetrics.spentMinor, cashMetrics.source.currencyCode)}`}
+                          </ThemedText>
+                          <ThemedText
+                            type="label"
+                            themeColor="info"
+                            style={styles.tabularAmount}
+                            accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                            {`In: ${formatAmount(cashMetrics.transferredInMinor, cashMetrics.source.currencyCode)}`}
+                          </ThemedText>
+                        </View>
+                      </View>
+                    </Card>
+                  )}
+
+                  {/* Cash Flow: timeline horizontal expense + income bars & upcoming EMIs */}
+                  <View style={styles.section}>
+                    <SectionHeader
+                      title="Cash Flow"
+                      accessory={
+                        <Pressable
+                          onPress={() => setTimelineMenuVisible(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Select cash flow timeline, currently ${timelineLabel}`}
+                          style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
+                          <ThemedText type="linkPrimary">{`${timelineLabel} ▾`}</ThemedText>
+                        </Pressable>
+                      }
+                    />
+                    <Card style={[styles.snapshotGraphCard, { minHeight: snapshotCardMinHeight }]}>
+                      <View style={styles.snapshotTopRow}>
+                        <View style={styles.snapshotPeriodCol}>
+                          <ThemedText type="smallBold">{timelineLabel}</ThemedText>
+                        </View>
+
+                        <View style={styles.snapshotStatsRight}>
+                          <Pressable
+                            onPress={() => router.push('/activity')}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Expense in ${timelineLabel}: ${isPrivacyEnabled ? 'Amount hidden' : formatCompactAmount(cashFlowChart.totalExpenseMinor, primaryCurrency)}`}
+                            style={({ pressed }) => [styles.snapshotStatRow, pressed && styles.pressed]}>
+                            <View style={styles.snapshotStatLabelWrap}>
+                              <View style={[styles.snapshotSwatch, { backgroundColor: theme.destructive }]} />
+                              <ThemedText type="label" themeColor="textSecondary" style={styles.snapshotStatLabel}>
+                                Expense
+                              </ThemedText>
+                            </View>
+                            <ThemedText
+                              type="smallBold"
+                              themeColor="destructive"
+                              style={styles.snapshotStatValue}
+                              accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                              {formatCompactAmount(cashFlowChart.totalExpenseMinor, primaryCurrency)}
+                            </ThemedText>
+                          </Pressable>
+
+                          <Pressable
+                            onPress={() => router.push('/sources')}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Income in ${timelineLabel}: ${isPrivacyEnabled ? 'Amount hidden' : formatCompactAmount(cashFlowChart.totalIncomeMinor, primaryCurrency)}`}
+                            style={({ pressed }) => [styles.snapshotStatRow, pressed && styles.pressed]}>
+                            <View style={styles.snapshotStatLabelWrap}>
+                              <View style={[styles.snapshotSwatch, { backgroundColor: theme.positive }]} />
+                              <ThemedText type="label" themeColor="textSecondary" style={styles.snapshotStatLabel}>
+                                Income
+                              </ThemedText>
+                            </View>
+                            <ThemedText
+                              type="smallBold"
+                              themeColor="positive"
+                              style={styles.snapshotStatValue}
+                              accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                              {formatCompactAmount(cashFlowChart.totalIncomeMinor, primaryCurrency)}
+                            </ThemedText>
+                          </Pressable>
+                        </View>
+                      </View>
+
+                      <View style={styles.horizontalBarList}>
+                        {cashFlowChart.bars.map((bar) => {
+                          const expensePct =
+                            bar.expenseMinor === 0
+                              ? 0
+                              : Math.max(6, Math.round(bar.expenseRatio * 100));
+                          const incomePct =
+                            bar.incomeMinor === 0
+                              ? 0
+                              : Math.max(6, Math.round(bar.incomeRatio * 100));
+                          return (
+                            <View key={bar.id} style={styles.horizontalBarRow}>
+                              <ThemedText
+                                type="label"
+                                themeColor={bar.isCurrent ? 'text' : 'textSecondary'}
+                                numberOfLines={1}
+                                style={styles.horizontalBarLabel}>
+                                {bar.label}
+                              </ThemedText>
+                              <View style={styles.horizontalTracksCol}>
+                                <View
+                                  style={[
+                                    styles.horizontalTrack,
+                                    { backgroundColor: theme.backgroundElement },
+                                  ]}>
+                                  {expensePct > 0 && (
+                                    <View
+                                      style={[
+                                        styles.horizontalFill,
+                                        {
+                                          width: `${expensePct}%`,
+                                          backgroundColor: theme.destructive,
+                                          opacity: bar.isCurrent ? 1 : 0.65,
+                                        },
+                                      ]}
+                                    />
+                                  )}
+                                </View>
+                                <View
+                                  style={[
+                                    styles.horizontalTrack,
+                                    { backgroundColor: theme.backgroundElement },
+                                  ]}>
+                                  {incomePct > 0 && (
+                                    <View
+                                      style={[
+                                        styles.horizontalFill,
+                                        {
+                                          width: `${incomePct}%`,
+                                          backgroundColor: theme.positive,
+                                          opacity: bar.isCurrent ? 1 : 0.65,
+                                        },
+                                      ]}
+                                    />
+                                  )}
+                                </View>
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+
+                      <View style={[styles.snapshotDivider, { backgroundColor: theme.border }]} />
+
+                      <Pressable
+                        onPress={() => router.push('/emis')}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Upcoming EMIs: ${isPrivacyEnabled ? 'Amount hidden' : formatAmount(snapshotCommitted, primaryCurrency)}`}
+                        style={({ pressed }) => [styles.snapshotEmiRow, pressed && styles.pressed]}>
+                        <View style={styles.snapshotTop}>
+                          <AppIcon name="calendar" size={15} colorKey="warning" />
+                          <ThemedText type="smallBold" numberOfLines={1}>
+                            Upcoming EMIs
+                          </ThemedText>
+                          <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                            {totalUnpaidCount === 0
+                              ? `· Next ${DEFAULT_COMMITMENT_HORIZON_DAYS}d`
+                              : `· ${totalUnpaidCount} due (${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
+                          </ThemedText>
+                        </View>
+                        <View style={styles.snapshotEmiRight}>
                           <ThemedText
                             type="smallBold"
                             style={styles.tabularAmount}
                             accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                            {formatAmount(balanceMinor, source.currencyCode)}
+                            {formatAmount(snapshotCommitted, primaryCurrency)}
                           </ThemedText>
+                          <AppIcon name="chevron-right" size={15} colorKey="textSecondary" />
                         </View>
-                      );
-                    })}
-                  </Card>
-                )}
-              </View>
-
-              <View style={styles.section}>
-                <SectionHeader
-                  title="Recent activity"
-                  accessory={
-                    <Pressable
-                      onPress={() => router.push('/activity')}
-                      accessibilityRole="button"
-                      accessibilityLabel="View all activity"
-                      style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
-                      <ThemedText type="link">View all</ThemedText>
-                    </Pressable>
-                  }
-                />
-                {recent.length === 0 ? (
-                  <Card>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      No activity yet. Add your first expense.
-                    </ThemedText>
-                  </Card>
-                ) : (
-                  <Card style={styles.groupCard}>
-                    {recent.map((activity, index) => (
-                      <Pressable
-                        key={activity.id}
-                        onPress={() => setDetailId(activity.id)}
-                        accessibilityRole="button"
-                        style={({ pressed }) => [
-                          styles.listRow,
-                          index < recent.length - 1 && {
-                            borderBottomWidth: StyleSheet.hairlineWidth,
-                            borderBottomColor: theme.border,
-                          },
-                          pressed && styles.pressed,
-                        ]}>
-                        <IconBadge
-                          name={activity.type}
-                          colorKey={activity.direction === 'credit' ? 'positive' : activity.type === 'expense' ? 'destructive' : 'primary'}
-                        />
-                        <View style={styles.rowDetails}>
-                          <ThemedText type="smallBold">
-                            {activity.description ??
-                              (activity.type === 'expense'
-                                ? (activity.category ?? 'Expense')
-                                : activity.type === 'transfer'
-                                  ? 'Transfer'
-                                  : 'Adjustment')}
-                          </ThemedText>
-                          <ThemedText type="small" themeColor="textSecondary">
-                            {`${formatActivityDate(activity.occurredAt)} · ${activity.category ?? activity.type}${activity.paymentMethod ? ` · ${activity.paymentMethod}` : ''}`}
-                          </ThemedText>
-                        </View>
-                        <ThemedText
-                          type="smallBold"
-                          themeColor={activity.direction === 'credit' ? 'positive' : 'destructive'}
-                          style={styles.tabularAmount}
-                          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                          {formatSignedAmount(
-                            activity.amountMinor,
-                            sources.find((s) => s.id === activity.sourceId)?.currencyCode ?? preferredCurrency,
-                            activity.direction === 'debit' ? '−' : '+',
-                          )}
-                        </ThemedText>
                       </Pressable>
-                    ))}
-                  </Card>
-                )}
-              </View>
+                    </Card>
+                  </View>
+
+                  {/* Upcoming EMIs: shown only when upcoming items exist */}
+                  {upcomingPreview.items.length > 0 && (
+                    <View style={styles.section}>
+                      <SectionHeader
+                        title="Upcoming EMIs"
+                        accessory={
+                          <Pressable
+                            onPress={() => router.push('/emis')}
+                            accessibilityRole="button"
+                            accessibilityLabel="View all upcoming EMIs"
+                            style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
+                            <ThemedText type="linkPrimary">View all</ThemedText>
+                          </Pressable>
+                        }
+                      />
+                      <View style={styles.cardList}>
+                        {upcomingPreview.items.map((item) => {
+                          const statusText =
+                            item.status === 'overdue'
+                              ? 'Overdue'
+                              : item.status === 'due-today'
+                                ? 'Due today'
+                                : `Due ${formatHorizonDate(item.dueDate)}`;
+                          const sourceName = sourceNameById.get(item.sourceId);
+                          const iconColor: ThemeColor =
+                            item.status === 'overdue'
+                              ? 'destructive'
+                              : item.status === 'due-today'
+                                ? 'warning'
+                                : 'accent';
+                          return (
+                            <Pressable
+                              key={`${item.scheduleId}-${item.occurrenceNumber}`}
+                              onPress={() => router.push('/emis')}
+                              accessibilityRole="button"
+                              style={({ pressed }) => [
+                                styles.activityCard,
+                                { backgroundColor: theme.surface, borderColor: theme.border },
+                                pressed && styles.pressed,
+                              ]}>
+                              <View style={[styles.rowIconBox, { backgroundColor: theme.backgroundElement }]}>
+                                <AppIcon name="calendar" size={16} colorKey={iconColor} />
+                              </View>
+                              <View style={styles.rowDetails}>
+                                <View style={styles.rowTitleLine}>
+                                  <ThemedText type="smallBold" numberOfLines={1}>
+                                    {item.scheduleName}
+                                  </ThemedText>
+                                  {item.status !== 'upcoming' && (
+                                    <StatusBadge
+                                      label={item.status === 'overdue' ? 'Overdue' : 'Due today'}
+                                      tone={item.status === 'overdue' ? 'destructive' : 'warning'}
+                                    />
+                                  )}
+                                </View>
+                                <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                                  {sourceName ? `${statusText} · ${sourceName}` : statusText}
+                                </ThemedText>
+                              </View>
+                              <ThemedText
+                                type="smallBold"
+                                style={styles.tabularAmount}
+                                accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                                {formatAmount(item.amountMinor, item.currencyCode)}
+                              </ThemedText>
+                            </Pressable>
+                          );
+                        })}
+                        {upcomingPreview.totalCount > upcomingPreview.items.length && (
+                          <ThemedText type="label" themeColor="textSecondary">
+                            {`+${upcomingPreview.totalCount - upcomingPreview.items.length} more due by ${formatHorizonDate(horizonEndDate)}`}
+                          </ThemedText>
+                        )}
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Recent Activity: shown only when transactions exist */}
+                  {recent.length > 0 && (
+                    <View style={styles.section}>
+                      <SectionHeader
+                        title="Recent Activity"
+                        accessory={
+                          <Pressable
+                            onPress={() => router.push('/activity')}
+                            accessibilityRole="button"
+                            accessibilityLabel="View all activity"
+                            style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
+                            <ThemedText type="linkPrimary">See all</ThemedText>
+                          </Pressable>
+                        }
+                      />
+                      <View style={styles.cardList}>
+                        {recent.map((activity) => {
+                          const iconColor = activityAccentColor(activity);
+                          const amountColor: ThemeColor =
+                            activity.direction === 'credit'
+                              ? 'positive'
+                              : activity.type === 'expense'
+                                ? 'destructive'
+                                : 'text';
+                          const sourceName = sourceNameById.get(activity.sourceId);
+                          const typeTag: Record<TransactionType, string> = {
+                            expense: activity.category ?? 'Expense',
+                            transfer: 'Transfer',
+                            adjustment: 'Adjustment',
+                          };
+                          return (
+                            <Pressable
+                              key={activity.id}
+                              onPress={() => setDetailId(activity.id)}
+                              accessibilityRole="button"
+                              style={({ pressed }) => [
+                                styles.activityCard,
+                                { backgroundColor: theme.surface, borderColor: theme.border },
+                                pressed && styles.pressed,
+                              ]}>
+                              <View style={[styles.rowIconBox, { backgroundColor: theme.backgroundElement }]}>
+                                <AppIcon name={activity.type} size={16} colorKey={iconColor} />
+                              </View>
+                              <View style={styles.rowDetails}>
+                                <ThemedText type="smallBold" numberOfLines={1}>
+                                  {activityTitle(activity)}
+                                </ThemedText>
+                                <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                                  {`${sourceName ? `${sourceName} · ` : ''}${formatActivityDate(activity.occurredAt)}`}
+                                </ThemedText>
+                              </View>
+                              <View style={styles.amountCol}>
+                                <ThemedText
+                                  type="smallBold"
+                                  themeColor={amountColor}
+                                  style={styles.tabularAmount}
+                                  accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                                  {formatSignedAmount(
+                                    activity.amountMinor,
+                                    sourceCurrencyById.get(activity.sourceId) ?? preferredCurrency,
+                                    activity.direction === 'debit' ? '−' : '+',
+                                  )}
+                                </ThemedText>
+                                <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                                  {typeTag[activity.type]}
+                                </ThemedText>
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Insights: shown only when chart data exists */}
+                  {hasInsightsData && (
+                    <View style={styles.section}>
+                      <SectionHeader title="Insights" />
+                      {spendingChart.segments.length > 0 && (
+                        <BreakdownBarChart
+                          title="Spending by category"
+                          subtitle={secondaryTotals.length > 0 ? primaryCurrency : undefined}
+                          segments={spendingChart.segments}
+                          currencyCode={primaryCurrency}
+                        />
+                      )}
+                      {sourceChart.segments.length > 0 && (
+                        <BreakdownBarChart
+                          title="Money across sources"
+                          subtitle={secondaryTotals.length > 0 ? primaryCurrency : undefined}
+                          segments={sourceChart.segments}
+                          currencyCode={primaryCurrency}
+                        />
+                      )}
+                    </View>
+                  )}
+                </>
+              )}
             </>
           )}
         </ScrollView>
       </SafeAreaView>
-      <Modal
-        visible={isAddExpenseVisible}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={handleSheetClose}>
-        {isAddExpenseVisible && <AddExpenseForm onClose={handleSheetClose} />}
-      </Modal>
-      <Modal
-        visible={isTransferVisible}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => { setTransferVisible(false); refresh(); }}>
-        {isTransferVisible && (
-          <TransferForm onClose={() => { setTransferVisible(false); refresh(); }} />
-        )}
-      </Modal>
+
       <ExpenseDetailModal
         key={detailId ?? 'none'}
         transactionId={detailId}
         onClose={() => setDetailId(null)}
         onVoided={refresh}
-      />
-      <NotificationCentreModal
-        visible={isNotificationsVisible}
-        items={notificationItems}
-        onClose={() => setNotificationsVisible(false)}
-        onNavigate={(route) => router.push(route)}
       />
       <UpdateBalancePickerModal
         key={isUpdatePickerVisible ? 'picker-open' : 'picker-closed'}
@@ -804,80 +924,314 @@ export default function HomeScreen() {
         onUpdated={refresh}
         onOpenSources={() => router.push('/sources')}
       />
+      <Modal
+        visible={isTimelineMenuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTimelineMenuVisible(false)}>
+        <Pressable
+          style={styles.dropdownBackdrop}
+          onPress={() => setTimelineMenuVisible(false)}>
+          <View
+            style={[
+              styles.dropdownCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}>
+            <ThemedText type="smallBold" style={styles.dropdownTitle}>
+              Cash Flow Timeline
+            </ThemedText>
+            {HOME_SNAPSHOT_TIMELINES.map((option, index) => {
+              const selected = homeSnapshotTimeline === option;
+              return (
+                <Pressable
+                  key={option}
+                  onPress={() => {
+                    setTimelineMenuVisible(false);
+                    if (homeSnapshotTimeline !== option) {
+                      void setHomeSnapshotTimeline(option);
+                    }
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  style={({ pressed }) => [
+                    styles.dropdownOption,
+                    index > 0 && {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: theme.border,
+                    },
+                    selected && { backgroundColor: theme.backgroundSelected },
+                    pressed && styles.pressed,
+                  ]}>
+                  <ThemedText
+                    type={selected ? 'smallBold' : 'small'}
+                    themeColor={selected ? 'primary' : 'text'}>
+                    {HOME_SNAPSHOT_TIMELINE_LABELS[option]}
+                  </ThemedText>
+                  {selected && (
+                    <View style={[styles.dropdownSelectedDot, { backgroundColor: theme.primary }]} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </Pressable>
+      </Modal>
     </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
-  headerRow: {
+  content: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    gap: Spacing.four,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.six,
+  },
+  pressed: { opacity: 0.78 },
+  messageCard: { gap: Spacing.three, alignItems: 'flex-start' },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  linkButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.one },
+  inlineLink: { minHeight: 36, justifyContent: 'center', paddingHorizontal: Spacing.one },
+  heroSection: {
+    borderBottomWidth: 1,
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.three,
+  },
+  heroMainRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.three,
   },
-  header: { alignItems: 'flex-start', gap: Spacing.two },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  privacyButton: {
-    minWidth: 44,
-    minHeight: 44,
-    paddingHorizontal: Spacing.two,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: Spacing.one,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeCount: {
-    minWidth: 20,
-    height: 20,
-    borderRadius: Radii.pill,
-    paddingHorizontal: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: { opacity: 0.72 },
-  logo: { width: 156, height: 40 },
-  greeting: { gap: Spacing.one },
-  messageCard: { gap: Spacing.three, alignItems: 'flex-start' },
-  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  linkButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.one },
-  balanceCard: { gap: Spacing.two },
-  heroDivider: { height: StyleSheet.hairlineWidth, marginVertical: Spacing.one },
-  heroMetric: { flex: 1, minWidth: 0, gap: 2 },
-  summaryRow: { flexDirection: 'row', gap: Spacing.three },
-  stacked: { flexDirection: 'column' },
-  quickActionRow: { flexDirection: 'row', gap: Spacing.two },
-  quickActionTile: {
+  heroAmountCol: {
     flex: 1,
-    minHeight: 76,
-    borderRadius: Radii.large,
-    borderWidth: 1,
-    padding: Spacing.two,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minWidth: 0,
     gap: Spacing.one,
   },
-  quickActionLabel: { textAlign: 'center' },
+  heroSourcesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  heroSourceIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: Radii.small,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroSourceOverflow: {
+    paddingHorizontal: 5,
+    minWidth: 30,
+    width: 'auto',
+  },
+  heroSourceOverflowText: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
   section: { gap: Spacing.two },
   groupCard: { padding: 0, gap: 0 },
-  listRow: {
+  setupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    minHeight: 64,
+  },
+  smallIconBox: {
+    width: 28,
+    height: 28,
+    borderRadius: Radii.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cashCard: {
+    gap: Spacing.two,
+    padding: Spacing.three,
+  },
+  cashHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
-    minHeight: 56,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
   },
-  rowDetails: { flex: 1, gap: 2 },
+  cashTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flex: 1,
+    minWidth: 0,
+  },
+  cashTitleText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  cashStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  cashExpected: {
+    gap: 2,
+  },
+  cashFlows: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  snapshotGraphCard: {
+    borderRadius: Radii.small,
+    padding: Spacing.three,
+    gap: Spacing.three,
+  },
+  snapshotTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.three,
+  },
+  snapshotPeriodCol: {
+    paddingTop: 2,
+  },
+  snapshotStatsRight: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  snapshotStatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  snapshotStatLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  snapshotSwatch: {
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+  },
+  snapshotStatLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  snapshotStatValue: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  snapshotTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  horizontalBarList: {
+    flex: 1,
+    justifyContent: 'space-evenly',
+    gap: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
+  horizontalBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  horizontalBarLabel: {
+    width: 46,
+    fontSize: 11,
+    lineHeight: 14,
+  },
+  horizontalTracksCol: {
+    flex: 1,
+    gap: 3,
+  },
+  horizontalTrack: {
+    height: 7,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  horizontalFill: {
+    height: '100%',
+    borderRadius: 2,
+  },
+  dropdownBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.four,
+  },
+  dropdownCard: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: Radii.small,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  dropdownTitle: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 2,
+  },
+  dropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    minHeight: 46,
+  },
+  dropdownSelectedDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
+  },
+  snapshotDivider: {
+    height: StyleSheet.hairlineWidth,
+  },
+  snapshotEmiRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    minHeight: 28,
+  },
+  snapshotEmiRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+  },
+  cardList: {
+    gap: Spacing.two,
+  },
+  activityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    borderRadius: Radii.medium,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 12,
+    minHeight: 62,
+  },
+  rowIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: Radii.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowDetails: { flex: 1, minWidth: 0, gap: 2 },
   rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' },
+  amountCol: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
   tabularAmount: { fontVariant: ['tabular-nums'] },
-  moreFooter: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
 });

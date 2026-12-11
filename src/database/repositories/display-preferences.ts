@@ -6,17 +6,23 @@ export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 
 export const COMMON_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD'] as const;
 
+export const HOME_SNAPSHOT_TIMELINES = ['7d', 'month', 'last_month', '3m', '6m', '1y', 'all'] as const;
+export type HomeSnapshotTimeline = (typeof HOME_SNAPSHOT_TIMELINES)[number];
+
 export const KEY_THEME_PREFERENCE = 'appearance.theme';
 export const KEY_DEFAULT_CURRENCY = 'appearance.currency';
+export const KEY_HOME_SNAPSHOT_TIMELINE = 'appearance.home_snapshot_timeline';
 
 export type DisplayPreferences = {
   theme: ThemePreference;
   defaultCurrency: string;
+  homeSnapshotTimeline: HomeSnapshotTimeline;
 };
 
 export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   theme: 'system',
   defaultCurrency: 'INR',
+  homeSnapshotTimeline: '7d',
 };
 
 /** Validates and narrows an arbitrary value to a supported theme preference. */
@@ -63,21 +69,45 @@ export function parseCurrencyCode(raw: string | undefined): string {
   }
 }
 
+/** Validates and narrows an arbitrary value to a supported home snapshot timeline. */
+export function normalizeHomeSnapshotTimeline(value: unknown): HomeSnapshotTimeline {
+  if (typeof value !== 'string') {
+    throw new Error('Home snapshot timeline must be 7d, month, last_month, 3m, 6m, 1y, or all.');
+  }
+  const normalized = value.trim().toLowerCase();
+  if ((HOME_SNAPSHOT_TIMELINES as readonly string[]).includes(normalized)) {
+    return normalized as HomeSnapshotTimeline;
+  }
+  throw new Error('Home snapshot timeline must be 7d, month, last_month, 3m, 6m, 1y, or all.');
+}
+
+/** Parses a stored home snapshot timeline setting with safe fallback to `'7d'`. */
+export function parseHomeSnapshotTimeline(raw: string | undefined): HomeSnapshotTimeline {
+  if (!raw) return DEFAULT_DISPLAY_PREFERENCES.homeSnapshotTimeline;
+  try {
+    return normalizeHomeSnapshotTimeline(raw);
+  } catch {
+    return DEFAULT_DISPLAY_PREFERENCES.homeSnapshotTimeline;
+  }
+}
+
 /**
- * Persists user appearance & display defaults (theme override and default
- * currency code) in `app_settings`.
+ * Persists user appearance & display defaults (theme override, default
+ * currency code, and home expense snapshot timeline) in `app_settings`.
  */
 export function createDisplayPreferencesRepository(client: DatabaseClient) {
   return {
     get(): Promise<DisplayPreferences> {
       return client.withSession(async (session) => {
-        const [rawTheme, rawCurrency] = await Promise.all([
+        const [rawTheme, rawCurrency, rawTimeline] = await Promise.all([
           readAppSetting(session, KEY_THEME_PREFERENCE),
           readAppSetting(session, KEY_DEFAULT_CURRENCY),
+          readAppSetting(session, KEY_HOME_SNAPSHOT_TIMELINE),
         ]);
         return {
           theme: parseThemePreference(rawTheme),
           defaultCurrency: parseCurrencyCode(rawCurrency),
+          homeSnapshotTimeline: parseHomeSnapshotTimeline(rawTimeline),
         };
       });
     },
@@ -96,6 +126,17 @@ export function createDisplayPreferencesRepository(client: DatabaseClient) {
       const timestamp = new Date().toISOString();
       await client.transaction(async (session) => {
         await upsertAppSetting(session, KEY_DEFAULT_CURRENCY, normalized, timestamp);
+      });
+      return normalized;
+    },
+
+    async setHomeSnapshotTimeline(
+      timeline: HomeSnapshotTimeline,
+    ): Promise<HomeSnapshotTimeline> {
+      const normalized = normalizeHomeSnapshotTimeline(timeline);
+      const timestamp = new Date().toISOString();
+      await client.transaction(async (session) => {
+        await upsertAppSetting(session, KEY_HOME_SNAPSHOT_TIMELINE, normalized, timestamp);
       });
       return normalized;
     },

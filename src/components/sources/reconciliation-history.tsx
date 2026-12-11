@@ -90,7 +90,7 @@ export function ReconciliationHistory({
   }, [sourceId]);
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -269,16 +269,16 @@ const styles = StyleSheet.create({
   },
   headerText: { flex: 1 },
   closeButton: {
-    minWidth: 48,
-    minHeight: 48,
+    minWidth: 42,
+    minHeight: 42,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: Radii.medium,
+    borderRadius: Radii.small,
   },
   pressed: { opacity: 0.72 },
-  messageCard: { gap: Spacing.two },
+  messageCard: { borderRadius: Radii.small, gap: Spacing.two },
   loadingRow: { flexDirection: "row", alignItems: "center", gap: Spacing.two },
-  listCard: { padding: 0, gap: 0 },
+  listCard: { borderRadius: Radii.small, padding: 0, gap: 0 },
   row: {
     flexDirection: "row",
     alignItems: "flex-start",

@@ -14,8 +14,10 @@ import {
   createDisplayPreferencesRepository,
   DEFAULT_DISPLAY_PREFERENCES,
   normalizeCurrencyCode,
+  normalizeHomeSnapshotTimeline,
   normalizeThemePreference,
   type DisplayPreferences,
+  type HomeSnapshotTimeline,
   type ThemePreference,
 } from '@/database/repositories/display-preferences';
 import { useColorScheme as useSystemColorScheme } from '@/hooks/use-color-scheme';
@@ -26,11 +28,15 @@ export type AppPreferencesContextValue = {
   themePreference: ThemePreference;
   resolvedColorScheme: ResolvedColorScheme;
   defaultCurrency: string;
+  homeSnapshotTimeline: HomeSnapshotTimeline;
+  dataRevision: number;
   isHydrated: boolean;
   preferencesError: string | null;
   setThemePreference: (theme: ThemePreference) => Promise<ThemePreference>;
   setDefaultCurrency: (currencyCode: string) => Promise<string>;
+  setHomeSnapshotTimeline: (timeline: HomeSnapshotTimeline) => Promise<HomeSnapshotTimeline>;
   refreshPreferences: () => Promise<DisplayPreferences>;
+  notifyDataChanged: () => void;
 };
 
 const AppPreferencesContext = createContext<AppPreferencesContextValue | null>(null);
@@ -45,6 +51,7 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
   const systemScheme = useSystemColorScheme();
 
   const [preferences, setPreferences] = useState<DisplayPreferences>(DEFAULT_DISPLAY_PREFERENCES);
+  const [dataRevision, setDataRevision] = useState(0);
   const [isHydrated, setIsHydrated] = useState(false);
   const [preferencesError, setPreferencesError] = useState<string | null>(null);
 
@@ -150,6 +157,43 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
     [repository],
   );
 
+  const setHomeSnapshotTimeline = useCallback(
+    async (nextTimeline: HomeSnapshotTimeline): Promise<HomeSnapshotTimeline> => {
+      const normalized = normalizeHomeSnapshotTimeline(nextTimeline);
+      const previous = prefsRef.current;
+      const writeSeq = ++writeSeqRef.current;
+      hasUserChangedRef.current = true;
+
+      const optimistic: DisplayPreferences = { ...previous, homeSnapshotTimeline: normalized };
+      prefsRef.current = optimistic;
+      setPreferences(optimistic);
+      setPreferencesError(null);
+
+      try {
+        const persisted = await repository.setHomeSnapshotTimeline(normalized);
+        if (writeSeqRef.current === writeSeq) {
+          const updated: DisplayPreferences = {
+            ...prefsRef.current,
+            homeSnapshotTimeline: persisted,
+          };
+          prefsRef.current = updated;
+          setPreferences(updated);
+        }
+        return persisted;
+      } catch (cause: unknown) {
+        if (writeSeqRef.current === writeSeq) {
+          prefsRef.current = previous;
+          setPreferences(previous);
+        }
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to save timeline preference.';
+        setPreferencesError(message);
+        throw new Error(message);
+      }
+    },
+    [repository],
+  );
+
   const refreshPreferences = useCallback(async (): Promise<DisplayPreferences> => {
     const readSeq = ++writeSeqRef.current;
     hasUserChangedRef.current = true;
@@ -169,6 +213,10 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
     }
   }, [repository]);
 
+  const notifyDataChanged = useCallback(() => {
+    setDataRevision((revision) => revision + 1);
+  }, []);
+
   const resolvedColorScheme: ResolvedColorScheme =
     preferences.theme === 'system'
       ? systemScheme === 'dark'
@@ -181,20 +229,27 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
       themePreference: preferences.theme,
       resolvedColorScheme,
       defaultCurrency: preferences.defaultCurrency,
+      homeSnapshotTimeline: preferences.homeSnapshotTimeline,
+      dataRevision,
       isHydrated,
       preferencesError,
       setThemePreference,
       setDefaultCurrency,
+      setHomeSnapshotTimeline,
       refreshPreferences,
+      notifyDataChanged,
     }),
     [
       preferences,
       resolvedColorScheme,
+      dataRevision,
       isHydrated,
       preferencesError,
       setThemePreference,
       setDefaultCurrency,
+      setHomeSnapshotTimeline,
       refreshPreferences,
+      notifyDataChanged,
     ],
   );
 

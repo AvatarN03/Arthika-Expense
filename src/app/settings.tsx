@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
   Pressable,
@@ -16,7 +16,9 @@ import { RestoreConfirmationModal } from '@/components/settings/restore-confirma
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, IconBadge, type AppIconName } from '@/components/ui/app-icon';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { SectionHeader } from '@/components/ui/section-header';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppLock } from '@/contexts/app-lock-context';
@@ -31,11 +33,22 @@ import { useDatabase } from '@/database/database-provider';
 import { createBackupRepository } from '@/database/repositories/backup';
 import {
   COMMON_CURRENCIES,
+  HOME_SNAPSHOT_TIMELINES,
   THEME_PREFERENCES,
+  type HomeSnapshotTimeline,
   type ThemePreference,
 } from '@/database/repositories/display-preferences';
+import { HOME_SNAPSHOT_TIMELINE_LABELS } from '@/domain/chart-data';
+import {
+  createCategoryPreferencesRepository,
+  DEFAULT_EXPENSE_CATEGORIES,
+} from '@/database/repositories/category-preferences';
 import { createEmiScheduleRepository } from '@/database/repositories/emi-schedules';
 import { createMoneySourceRepository } from '@/database/repositories/money-sources';
+import {
+  createPaymentMethodPreferencesRepository,
+  DEFAULT_PAYMENT_METHODS,
+} from '@/database/repositories/payment-method-preferences';
 import {
   ALLOWED_EMI_LEAD_DAYS,
   ALLOWED_REMINDER_HOURS,
@@ -145,6 +158,11 @@ export default function SettingsScreen() {
   const theme = useTheme();
   const client = useDatabase();
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const categoryRepository = useMemo(() => createCategoryPreferencesRepository(client), [client]);
+  const paymentMethodRepository = useMemo(
+    () => createPaymentMethodPreferencesRepository(client),
+    [client],
+  );
   const backupRepository = useMemo(() => createBackupRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
@@ -153,9 +171,11 @@ export default function SettingsScreen() {
   const {
     themePreference,
     defaultCurrency,
+    homeSnapshotTimeline,
     preferencesError,
     setThemePreference,
     setDefaultCurrency,
+    setHomeSnapshotTimeline,
     refreshPreferences,
   } = useAppPreferences();
   const { isPrivacyEnabled, privacyError, setPrivacyEnabled, refreshPrivacy } = usePrivacy();
@@ -181,7 +201,16 @@ export default function SettingsScreen() {
   const [isUpdatingAutoLock, setIsUpdatingAutoLock] = useState(false);
   const [isUpdatingTheme, setIsUpdatingTheme] = useState(false);
   const [isUpdatingCurrency, setIsUpdatingCurrency] = useState(false);
+  const [isUpdatingTimeline, setIsUpdatingTimeline] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<string[]>([...DEFAULT_EXPENSE_CATEGORIES]);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [paymentMethods, setPaymentMethods] = useState<string[]>([...DEFAULT_PAYMENT_METHODS]);
+  const [newPaymentMethodInput, setNewPaymentMethodInput] = useState('');
+  const [isSavingPaymentMethod, setIsSavingPaymentMethod] = useState(false);
+  const [paymentMethodError, setPaymentMethodError] = useState<string | null>(null);
   const [securityFeedback, setSecurityFeedback] = useState<string | null>(null);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
@@ -207,12 +236,16 @@ export default function SettingsScreen() {
       void Promise.all([
         notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
         preferencesRepository.get(),
+        categoryRepository.listAll(),
+        paymentMethodRepository.listAll(),
         refreshBiometricStatus().catch(() => {}),
       ])
-        .then(([status, prefs]) => {
+        .then(([status, prefs, loadedCategories, loadedMethods]) => {
           if (!active) return;
           setNotificationStatus(status);
           setReminderPrefs(prefs);
+          setCategories(loadedCategories);
+          setPaymentMethods(loadedMethods);
           setPrefsError(null);
         })
         .catch((cause: unknown) => {
@@ -222,7 +255,7 @@ export default function SettingsScreen() {
           );
         });
       return () => { active = false; };
-    }, [preferencesRepository, refreshBiometricStatus]),
+    }, [preferencesRepository, categoryRepository, paymentMethodRepository, refreshBiometricStatus]),
   );
 
   const syncRemindersWithPrivacy = useCallback(
@@ -365,6 +398,83 @@ export default function SettingsScreen() {
     }
   }
 
+  async function handleSelectHomeTimeline(nextTimeline: HomeSnapshotTimeline) {
+    if (isUpdatingTimeline || homeSnapshotTimeline === nextTimeline) return;
+    setIsUpdatingTimeline(true);
+    setAppearanceError(null);
+    try {
+      await setHomeSnapshotTimeline(nextTimeline);
+    } catch (cause: unknown) {
+      setAppearanceError(
+        cause instanceof Error ? cause.message : 'Unable to update home timeline.',
+      );
+    } finally {
+      setIsUpdatingTimeline(false);
+    }
+  }
+
+  async function handleAddCategory() {
+    if (isSavingCategory || !newCategoryInput.trim()) return;
+    setIsSavingCategory(true);
+    setCategoryError(null);
+    try {
+      const updated = await categoryRepository.addCustom(newCategoryInput);
+      setCategories(updated);
+      setNewCategoryInput('');
+    } catch (cause: unknown) {
+      setCategoryError(cause instanceof Error ? cause.message : 'Unable to add category.');
+    } finally {
+      setIsSavingCategory(false);
+    }
+  }
+
+  async function handleRemoveCategory(name: string) {
+    if (isSavingCategory) return;
+    setIsSavingCategory(true);
+    setCategoryError(null);
+    try {
+      const updated = await categoryRepository.removeCustom(name);
+      setCategories(updated);
+    } catch (cause: unknown) {
+      setCategoryError(cause instanceof Error ? cause.message : 'Unable to remove category.');
+    } finally {
+      setIsSavingCategory(false);
+    }
+  }
+
+  async function handleAddPaymentMethod() {
+    if (isSavingPaymentMethod || !newPaymentMethodInput.trim()) return;
+    setIsSavingPaymentMethod(true);
+    setPaymentMethodError(null);
+    try {
+      const updated = await paymentMethodRepository.addCustom(newPaymentMethodInput);
+      setPaymentMethods(updated);
+      setNewPaymentMethodInput('');
+    } catch (cause: unknown) {
+      setPaymentMethodError(
+        cause instanceof Error ? cause.message : 'Unable to add payment method.',
+      );
+    } finally {
+      setIsSavingPaymentMethod(false);
+    }
+  }
+
+  async function handleRemovePaymentMethod(name: string) {
+    if (isSavingPaymentMethod) return;
+    setIsSavingPaymentMethod(true);
+    setPaymentMethodError(null);
+    try {
+      const updated = await paymentMethodRepository.removeCustom(name);
+      setPaymentMethods(updated);
+    } catch (cause: unknown) {
+      setPaymentMethodError(
+        cause instanceof Error ? cause.message : 'Unable to remove payment method.',
+      );
+    } finally {
+      setIsSavingPaymentMethod(false);
+    }
+  }
+
   async function handleExportBackup() {
     if (isExportingBackup || isPickingBackup || isRestoringBackup) return;
     setIsExportingBackup(true);
@@ -438,6 +548,22 @@ export default function SettingsScreen() {
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
         <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
+            <Pressable
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace('/');
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
+              <AppIcon name="chevron-left" size={18} colorKey="primary" />
+              <ThemedText type="smallBold" themeColor="primary">
+                Back
+              </ThemedText>
+            </Pressable>
             <ThemedText type="title">Settings</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
               Privacy, security, notifications, and backup.
@@ -879,6 +1005,44 @@ export default function SettingsScreen() {
                   })}
                 </View>
               </View>
+              <View style={[styles.prefBlock, { borderTopColor: theme.border }]}>
+                <ThemedText type="smallBold">Home cash flow timeline</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Period shown in the Home Cash Flow graph
+                </ThemedText>
+                <View style={styles.chipRow}>
+                  {HOME_SNAPSHOT_TIMELINES.map((option) => {
+                    const selected = homeSnapshotTimeline === option;
+                    return (
+                      <Pressable
+                        key={option}
+                        onPress={() => {
+                          void handleSelectHomeTimeline(option);
+                        }}
+                        disabled={isUpdatingTimeline}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected, disabled: isUpdatingTimeline }}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: selected ? theme.primary : theme.backgroundElement,
+                            borderColor: selected ? theme.primary : theme.border,
+                            opacity: isUpdatingTimeline ? 0.5 : 1,
+                          },
+                          pressed && !isUpdatingTimeline && styles.pressed,
+                        ]}
+                      >
+                        <ThemedText
+                          type="small"
+                          themeColor={selected ? 'primaryForeground' : 'text'}
+                        >
+                          {HOME_SNAPSHOT_TIMELINE_LABELS[option]}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
               {(appearanceError ?? preferencesError) && (
                 <ThemedText
                   type="small"
@@ -889,6 +1053,131 @@ export default function SettingsScreen() {
                   {appearanceError ?? preferencesError}
                 </ThemedText>
               )}
+            </Card>
+          </View>
+
+          <View style={styles.section}>
+            <SectionHeader title="Expenses" />
+            <Card style={styles.group}>
+              <View style={[styles.prefBlock, { borderTopWidth: 0 }]}>
+                <ThemedText type="smallBold">Expense categories</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Available in the Add Expense category dropdown
+                </ThemedText>
+                <View style={styles.chipRow}>
+                  {categories.map((item) => {
+                    const isBuiltIn = (DEFAULT_EXPENSE_CATEGORIES as readonly string[]).includes(item);
+                    return (
+                      <Pressable
+                        key={item}
+                        disabled={isBuiltIn || isSavingCategory}
+                        onPress={() => {
+                          if (!isBuiltIn) void handleRemoveCategory(item);
+                        }}
+                        accessibilityRole={isBuiltIn ? undefined : 'button'}
+                        accessibilityLabel={isBuiltIn ? item : `Remove custom category ${item}`}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: theme.backgroundElement,
+                            borderColor: theme.border,
+                          },
+                          pressed && !isBuiltIn && styles.pressed,
+                        ]}>
+                        <ThemedText type="small">
+                          {isBuiltIn ? item : `${item} ×`}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.inlineAddRow}>
+                  <Input
+                    value={newCategoryInput}
+                    onChangeText={(value) => {
+                      setNewCategoryInput(value);
+                      setCategoryError(null);
+                    }}
+                    editable={!isSavingCategory}
+                    placeholder="Add custom category"
+                    accessibilityLabel="Add custom category"
+                    style={styles.inlineAddInput}
+                  />
+                  <Button
+                    label={isSavingCategory ? 'Adding…' : 'Add'}
+                    variant="secondary"
+                    onPress={() => {
+                      void handleAddCategory();
+                    }}
+                    disabled={isSavingCategory || !newCategoryInput.trim()}
+                  />
+                </View>
+                {categoryError && (
+                  <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+                    {categoryError}
+                  </ThemedText>
+                )}
+              </View>
+
+              <View style={[styles.prefBlock, { borderTopColor: theme.border }]}>
+                <ThemedText type="smallBold">Payment methods</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Available in the Add Expense payment method dropdown
+                </ThemedText>
+                <View style={styles.chipRow}>
+                  {paymentMethods.map((item) => {
+                    const isBuiltIn = (DEFAULT_PAYMENT_METHODS as readonly string[]).includes(item);
+                    return (
+                      <Pressable
+                        key={item}
+                        disabled={isBuiltIn || isSavingPaymentMethod}
+                        onPress={() => {
+                          if (!isBuiltIn) void handleRemovePaymentMethod(item);
+                        }}
+                        accessibilityRole={isBuiltIn ? undefined : 'button'}
+                        accessibilityLabel={isBuiltIn ? item : `Remove custom payment method ${item}`}
+                        style={({ pressed }) => [
+                          styles.chip,
+                          {
+                            backgroundColor: theme.backgroundElement,
+                            borderColor: theme.border,
+                          },
+                          pressed && !isBuiltIn && styles.pressed,
+                        ]}>
+                        <ThemedText type="small">
+                          {isBuiltIn ? item : `${item} ×`}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.inlineAddRow}>
+                  <Input
+                    value={newPaymentMethodInput}
+                    onChangeText={(value) => {
+                      setNewPaymentMethodInput(value);
+                      setPaymentMethodError(null);
+                    }}
+                    editable={!isSavingPaymentMethod}
+                    placeholder="Add custom payment method"
+                    accessibilityLabel="Add custom payment method"
+                    style={styles.inlineAddInput}
+                  />
+                  <Button
+                    label={isSavingPaymentMethod ? 'Adding…' : 'Add'}
+                    variant="secondary"
+                    onPress={() => {
+                      void handleAddPaymentMethod();
+                    }}
+                    disabled={isSavingPaymentMethod || !newPaymentMethodInput.trim()}
+                  />
+                </View>
+                {paymentMethodError && (
+                  <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+                    {paymentMethodError}
+                  </ThemedText>
+                )}
+              </View>
             </Card>
           </View>
 
@@ -957,6 +1246,14 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
   header: { gap: Spacing.one },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: Spacing.half,
+    minHeight: 40,
+    paddingRight: Spacing.two,
+  },
   section: { gap: Spacing.two },
   group: { padding: 0, gap: 0 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.three, padding: Spacing.three, minHeight: 56 },
@@ -965,6 +1262,8 @@ const styles = StyleSheet.create({
   prefBlock: { padding: Spacing.three, gap: Spacing.two, borderTopWidth: StyleSheet.hairlineWidth },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   chip: { minHeight: 44, justifyContent: 'center', paddingVertical: Spacing.one, paddingHorizontal: Spacing.three, borderRadius: Radii.pill, borderWidth: 1 },
+  inlineAddRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  inlineAddInput: { flex: 1 },
   feedbackText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.two },
   caveatText: { paddingHorizontal: Spacing.three, paddingBottom: Spacing.three },
   pressed: { opacity: 0.72 },

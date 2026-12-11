@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const {
   MASKED_AMOUNT,
+  formatCompactDisplayMinor,
+  formatCompactMinor,
   formatDisplayMinor,
   formatMinor,
   formatSignedDisplayMinor,
@@ -82,4 +84,18 @@ test('getCurrencySymbol returns a display symbol and validates currency codes', 
   assert.equal(getCurrencySymbol('EUR'), '€');
   assert.throws(() => getCurrencySymbol('inr'));
   assert.throws(() => getCurrencySymbol('IN'));
+});
+
+test('formatMinor uses currency-specific grouping for INR vs USD', () => {
+  assert.equal(formatMinor(123456700, 'INR'), '₹12,34,567');
+  assert.equal(formatMinor(123456700, 'USD'), '$1,234,567');
+});
+
+test('formatCompactMinor formats 4+ digit amounts with currency-aware suffixes and supports masking', () => {
+  assert.equal(formatCompactMinor(85000, 'INR'), '₹850');
+  assert.equal(formatCompactMinor(568900, 'INR'), '₹5.6K');
+  assert.equal(formatCompactMinor(12500000, 'INR'), '₹1.2L');
+  assert.equal(formatCompactMinor(1500000000, 'INR'), '₹1.5Cr');
+  assert.equal(formatCompactMinor(125000000, 'USD'), '$1.2M');
+  assert.equal(formatCompactDisplayMinor(568900, 'INR', true), MASKED_AMOUNT);
 });

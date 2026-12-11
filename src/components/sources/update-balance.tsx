@@ -39,7 +39,7 @@ export function UpdateBalance({
   onSaved,
 }: UpdateBalanceProps) {
   const theme = useTheme();
-  const { isPrivacyEnabled, formatAmount } = usePrivacy();
+  const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createReconciliationRepository(client), [client]);
 
@@ -50,6 +50,14 @@ export function UpdateBalance({
   const [isSaving, setIsSaving] = useState(false);
 
   const currentBalance = formatAmount(balanceMinor, currencyCode);
+  const previewDiffMinor = useMemo(() => {
+    if (!enteredBalance.trim()) return null;
+    try {
+      return parseMajorToMinor(enteredBalance) - balanceMinor;
+    } catch {
+      return null;
+    }
+  }, [enteredBalance, balanceMinor]);
 
   async function handleSave() {
     if (isSaving) return;
@@ -75,6 +83,7 @@ export function UpdateBalance({
         reason: reason || null,
       });
       setSaved(true);
+      onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save this balance.');
     } finally {
@@ -83,7 +92,7 @@ export function UpdateBalance({
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
           style={styles.keyboardView}>
@@ -134,6 +143,36 @@ export function UpdateBalance({
               <ThemedText type="small" themeColor="textSecondary">
                 Enter the balance you actually observe for {sourceName}.
               </ThemedText>
+              {previewDiffMinor !== null && (
+                <View
+                  style={[
+                    styles.diffPreview,
+                    { backgroundColor: theme.surface, borderColor: theme.border },
+                  ]}>
+                  <ThemedText type="label" themeColor="textSecondary">
+                    Difference preview
+                  </ThemedText>
+                  <ThemedText
+                    type="smallBold"
+                    themeColor={
+                      previewDiffMinor > 0
+                        ? 'positive'
+                        : previewDiffMinor < 0
+                          ? 'destructive'
+                          : 'textSecondary'
+                    }
+                    style={styles.tabularAmount}
+                    accessibilityLabel={isPrivacyEnabled ? 'Difference hidden' : undefined}>
+                    {previewDiffMinor === 0
+                      ? 'Matches tracked balance'
+                      : `${formatSignedAmount(
+                          Math.abs(previewDiffMinor),
+                          currencyCode,
+                          previewDiffMinor > 0 ? '+' : '−',
+                        )} (${previewDiffMinor > 0 ? 'credit' : 'debit'})`}
+                  </ThemedText>
+                </View>
+              )}
             </View>
 
             <View style={styles.fieldGroup}>
@@ -169,13 +208,24 @@ export function UpdateBalance({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   keyboardView: { flex: 1 },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
+  content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.three, padding: Spacing.three, paddingBottom: Spacing.six },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.two },
   headerText: { flex: 1 },
-  closeButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radii.medium },
+  closeButton: { minWidth: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: Radii.small },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
-  summaryCard: { gap: Spacing.two },
+  summaryCard: { borderRadius: Radii.small, padding: Spacing.three, gap: Spacing.one },
   fieldGroup: { gap: Spacing.two },
-  input: { minHeight: 48, borderWidth: 1, borderRadius: Radii.medium, padding: Spacing.two },
+  input: { minHeight: 46, borderWidth: 1, borderRadius: Radii.small, paddingHorizontal: Spacing.three },
+  diffPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Radii.small,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
 });

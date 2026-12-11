@@ -16,7 +16,11 @@ import {
   createPrivacyPreferencesRepository,
   DEFAULT_PRIVACY_ENABLED,
 } from '@/database/repositories/privacy-preferences';
-import { formatDisplayMinor, formatSignedDisplayMinor } from '@/lib/money';
+import {
+  formatCompactDisplayMinor,
+  formatDisplayMinor,
+  formatSignedDisplayMinor,
+} from '@/lib/money';
 
 export type PrivacyContextValue = {
   isPrivacyEnabled: boolean;
@@ -26,6 +30,7 @@ export type PrivacyContextValue = {
   togglePrivacy: () => void;
   refreshPrivacy: () => Promise<boolean>;
   formatAmount: (minor: number, currencyCode: string) => string;
+  formatCompactAmount: (minor: number, currencyCode: string) => string;
   formatSignedAmount: (minor: number, currencyCode: string, sign?: string) => string;
 };
 
@@ -128,6 +133,12 @@ export function PrivacyProvider({
     [isPrivacyEnabled],
   );
 
+  const formatCompactAmount = useCallback(
+    (minor: number, currencyCode: string) =>
+      formatCompactDisplayMinor(minor, currencyCode, isPrivacyEnabled),
+    [isPrivacyEnabled],
+  );
+
   const formatSignedAmount = useCallback(
     (minor: number, currencyCode: string, sign = '') =>
       formatSignedDisplayMinor(minor, currencyCode, sign, isPrivacyEnabled),
@@ -143,6 +154,7 @@ export function PrivacyProvider({
       togglePrivacy,
       refreshPrivacy,
       formatAmount,
+      formatCompactAmount,
       formatSignedAmount,
     }),
     [
@@ -153,6 +165,7 @@ export function PrivacyProvider({
       togglePrivacy,
       refreshPrivacy,
       formatAmount,
+      formatCompactAmount,
       formatSignedAmount,
     ],
   );
