@@ -1,15 +1,14 @@
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PinPad } from '@/components/security/pin-pad';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Button } from '@/components/ui/button';
 import { Spacing } from '@/constants/theme';
-import type { PinLength } from '@/domain/app-lock';
 import { useResolvedColorScheme } from '@/contexts/app-preferences-context';
+import type { PinLength } from '@/domain/app-lock';
 import type { BiometricAuthOutcome } from '@/services/biometrics';
 
 type LockScreenProps = {
@@ -23,7 +22,6 @@ type LockScreenProps = {
 export function LockScreen({
   pinLength,
   biometricsAvailable = false,
-  biometricLabel = 'Biometric unlock',
   onVerifyPin,
   onUnlockWithBiometrics,
 }: LockScreenProps) {
@@ -77,10 +75,7 @@ export function LockScreen({
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
+        <View style={styles.content}>
           <View style={styles.brand}>
             <Image
               source={
@@ -92,56 +87,53 @@ export function LockScreen({
               style={styles.logo}
               accessibilityLabel="ARTHIKA"
             />
-            <ThemedText type="title" style={styles.title}>
-              Unlock ARTHIKA
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary" style={styles.subtitle}>
-              {biometricsAvailable
-                ? `Use ${biometricLabel.toLowerCase()} or enter your ${pinLength}-digit PIN.`
-                : `Enter your ${pinLength}-digit PIN to continue.`}
+            <ThemedText type="small" themeColor="textSecondary" style={styles.prompt}>
+              Enter PIN
             </ThemedText>
           </View>
 
-          <PinPad
-            value={pin}
-            length={pinLength}
-            disabled={isVerifying}
-            onChange={(next) => {
-              setPin(next);
-              if (error) setError(null);
-            }}
-            onComplete={(completed) => {
-              void handleComplete(completed);
-            }}
-          />
+          <View style={styles.padSection}>
+            <View style={styles.feedback}>
+              {isVerifying ? (
+                <ThemedText
+                  type="small"
+                  themeColor="textSecondary"
+                  accessibilityLiveRegion="polite">
+                  Verifying…
+                </ThemedText>
+              ) : error ? (
+                <ThemedText
+                  type="small"
+                  themeColor="destructive"
+                  accessibilityRole="alert"
+                  style={styles.errorText}>
+                  {error}
+                </ThemedText>
+              ) : null}
+            </View>
 
-          {biometricsAvailable && onUnlockWithBiometrics && (
-            <Button
-              label={isBiometricPending ? 'Checking biometrics…' : `Use ${biometricLabel}`}
-              variant="secondary"
-              disabled={isBiometricPending || isVerifying}
-              onPress={() => {
-                void handleBiometricUnlock();
+            <PinPad
+              value={pin}
+              length={pinLength}
+              disabled={isVerifying}
+              onChange={(next) => {
+                setPin(next);
+                if (error) setError(null);
               }}
+              onComplete={(completed) => {
+                void handleComplete(completed);
+              }}
+              onBiometricPress={
+                biometricsAvailable && onUnlockWithBiometrics
+                  ? () => {
+                      void handleBiometricUnlock();
+                    }
+                  : undefined
+              }
+              biometricDisabled={isBiometricPending || isVerifying}
             />
-          )}
-
-          <View style={styles.feedback}>
-            {isVerifying ? (
-              <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
-                Verifying PIN…
-              </ThemedText>
-            ) : error ? (
-              <ThemedText
-                type="small"
-                themeColor="destructive"
-                accessibilityRole="alert"
-                style={styles.errorText}>
-                {error}
-              </ThemedText>
-            ) : null}
           </View>
-        </ScrollView>
+        </View>
       </SafeAreaView>
     </ThemedView>
   );
@@ -150,28 +142,34 @@ export function LockScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
-    flexGrow: 1,
-    justifyContent: 'center',
+    flex: 1,
+    width: '100%',
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.six,
+    paddingBottom: Spacing.five,
+    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: Spacing.four,
-    gap: Spacing.four,
   },
   brand: {
     alignItems: 'center',
     gap: Spacing.two,
+    paddingTop: Spacing.four,
   },
   logo: {
-    width: 148,
-    height: 38,
+    width: 204,
+    height: 52,
   },
-  title: {
+  prompt: {
     textAlign: 'center',
+    letterSpacing: 0.4,
   },
-  subtitle: {
-    textAlign: 'center',
+  padSection: {
+    width: '100%',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   feedback: {
-    minHeight: 24,
+    minHeight: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },

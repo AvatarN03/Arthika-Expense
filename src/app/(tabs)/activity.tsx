@@ -31,6 +31,7 @@ import {
 import {
   createTransactionRepository,
   type Transaction,
+  type TransactionType,
 } from '@/database/repositories/transactions';
 import {
   collapsePairedTransfers,
@@ -40,6 +41,14 @@ import {
 } from '@/domain/activity-filter';
 import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
 import { useTheme } from '@/hooks/use-theme';
+
+const TYPE_FILTER_OPTIONS: readonly { value: 'all' | TransactionType; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'expense', label: 'Expense' },
+  { value: 'income', label: 'Income' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'adjustment', label: 'Adjustment' },
+];
 
 export default function ActivityScreen() {
   const theme = useTheme();
@@ -67,6 +76,7 @@ export default function ActivityScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const [selectedType, setSelectedType] = useState<'all' | TransactionType>('all');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
 
@@ -157,12 +167,12 @@ export default function ActivityScreen() {
       collapsePairedTransfers(
         filterActivityTransactions(transactions, {
           query: searchQuery,
-          type: 'all',
+          type: selectedType,
           category: activeCategory,
           sourceNameById,
         }),
       ),
-    [transactions, searchQuery, activeCategory, sourceNameById],
+    [transactions, searchQuery, selectedType, activeCategory, sourceNameById],
   );
 
   const sections = useMemo<ActivityDateSection[]>(
@@ -171,10 +181,13 @@ export default function ActivityScreen() {
   );
 
   const hasAnyFilter =
-    activeCategory !== null || searchQuery.trim().length > 0;
+    selectedType !== 'all' ||
+    activeCategory !== null ||
+    searchQuery.trim().length > 0;
 
   function resetFilters() {
     setSearchQuery('');
+    setSelectedType('all');
     setSelectedCategory(null);
   }
 
@@ -182,13 +195,13 @@ export default function ActivityScreen() {
   const listSections = isBlockingInitialLoad || loadError ? [] : sections;
 
   const listEmptyElement = isBlockingInitialLoad ? (
-    <LoadingCard message="Loading history…" />
+    <LoadingCard message="Loading activity…" />
   ) : loadError ? (
     <ErrorCard message={loadError} onAction={refresh} />
   ) : (
     <View style={styles.emptyWrap}>
       <EmptyState
-        title={hasAnyFilter ? 'No matching history' : 'No history yet'}
+        title={hasAnyFilter ? 'No matching activity' : 'No activity yet'}
         description={
           hasAnyFilter
             ? 'Try a different search term or clear the category filter.'
@@ -210,7 +223,7 @@ export default function ActivityScreen() {
       <SafeAreaView edges={['left', 'right']} style={styles.screen}>
         <View style={styles.topBar}>
           <View style={styles.headerRow}>
-            <ThemedText type="heading">History</ThemedText>
+            <ThemedText type="heading">Activity</ThemedText>
             <View style={styles.headerMeta}>
               {!isBlockingInitialLoad && !loadError && (
                 <ThemedText type="label" themeColor="textSecondary">
@@ -256,7 +269,7 @@ export default function ActivityScreen() {
               placeholderTextColor={theme.textSecondary}
               selectionColor={theme.primary}
               returnKeyType="search"
-              accessibilityLabel="Search history"
+              accessibilityLabel="Search activity"
               style={[styles.searchInput, { color: theme.text }]}
             />
             {searchQuery.length > 0 && (
@@ -270,6 +283,38 @@ export default function ActivityScreen() {
               </Pressable>
             )}
           </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryList}>
+            {TYPE_FILTER_OPTIONS.map((option) => {
+              const selected = selectedType === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => setSelectedType(option.value)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  style={({ pressed }) => [
+                    styles.typeChip,
+                    {
+                      backgroundColor: selected ? theme.backgroundSelected : 'transparent',
+                      borderColor: selected ? theme.primary : theme.border,
+                    },
+                    pressed && styles.pressed,
+                  ]}>
+                  <ThemedText
+                    type="label"
+                    themeColor={selected ? 'primary' : 'textSecondary'}
+                    numberOfLines={1}>
+                    {option.label}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
           <ScrollView
             horizontal
@@ -417,6 +462,15 @@ const styles = StyleSheet.create({
   categoryList: {
     gap: Spacing.one + 2,
     paddingRight: Spacing.two,
+  },
+  typeChip: {
+    minHeight: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.two + 4,
+    paddingVertical: 4,
   },
   categoryChip: {
     minHeight: 34,

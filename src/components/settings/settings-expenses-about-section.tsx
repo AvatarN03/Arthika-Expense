@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
@@ -8,17 +9,21 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { SectionHeader } from '@/components/ui/section-header';
 import { Spacing } from '@/constants/theme';
 import { DEFAULT_EXPENSE_CATEGORIES } from '@/database/repositories/category-preferences';
 import { DEFAULT_PAYMENT_METHODS } from '@/database/repositories/payment-method-preferences';
 import { useTheme } from '@/hooks/use-theme';
+
+const MAX_TOTAL_CATEGORIES = 9;
+const MAX_TOTAL_PAYMENT_METHODS = 7;
+const COLLAPSED_VISIBLE_COUNT = 4;
 
 type CustomListBlockProps = {
   title: string;
   subtitle: string;
   builtInItems: readonly string[];
   items: readonly string[];
+  maxTotal: number;
   newValue: string;
   isSaving: boolean;
   error: string | null;
@@ -35,6 +40,7 @@ function CustomListEditorBlock({
   subtitle,
   builtInItems,
   items,
+  maxTotal,
   newValue,
   isSaving,
   error,
@@ -46,6 +52,12 @@ function CustomListEditorBlock({
   onRemove,
 }: CustomListBlockProps) {
   const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
+
+  const isAtLimit = items.length >= maxTotal;
+  const hasOverflow = items.length > COLLAPSED_VISIBLE_COUNT;
+  const visibleItems = expanded ? items : items.slice(0, COLLAPSED_VISIBLE_COUNT);
+  const hiddenCount = items.length - COLLAPSED_VISIBLE_COUNT;
 
   return (
     <View
@@ -55,12 +67,40 @@ function CustomListEditorBlock({
           ? { borderTopColor: theme.border }
           : { borderTopWidth: 0 },
       ]}>
-      <ThemedText type="smallBold">{title}</ThemedText>
+      <View style={styles.blockHeader}>
+        <ThemedText type="smallBold">{title}</ThemedText>
+        <ThemedText type="label" themeColor="textSecondary">
+          {`${items.length} / ${maxTotal}`}
+        </ThemedText>
+      </View>
       <ThemedText type="small" themeColor="textSecondary">
         {subtitle}
       </ThemedText>
+
+      <View style={styles.inlineAddRow}>
+        <Input
+          value={newValue}
+          onChangeText={onChangeNewValue}
+          editable={!isSaving && !isAtLimit}
+          placeholder={isAtLimit ? `Limit of ${maxTotal} reached` : placeholder}
+          accessibilityLabel={placeholder}
+          style={styles.inlineAddInput}
+        />
+        <Button
+          label={isSaving ? 'Adding…' : 'Add'}
+          onPress={onAdd}
+          disabled={isSaving || isAtLimit || !newValue.trim()}
+        />
+      </View>
+
+      {error && (
+        <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+          {error}
+        </ThemedText>
+      )}
+
       <View style={settingsSharedStyles.chipRow}>
-        {items.map((item) => {
+        {visibleItems.map((item) => {
           const isBuiltIn = builtInItems.includes(item);
           return (
             <Pressable
@@ -88,26 +128,16 @@ function CustomListEditorBlock({
           );
         })}
       </View>
-      <View style={styles.inlineAddRow}>
-        <Input
-          value={newValue}
-          onChangeText={onChangeNewValue}
-          editable={!isSaving}
-          placeholder={placeholder}
-          accessibilityLabel={placeholder}
-          style={styles.inlineAddInput}
-        />
-        <Button
-          label={isSaving ? 'Adding…' : 'Add'}
-          variant="secondary"
-          onPress={onAdd}
-          disabled={isSaving || !newValue.trim()}
-        />
-      </View>
-      {error && (
-        <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
-          {error}
-        </ThemedText>
+
+      {hasOverflow && (
+        <Pressable
+          onPress={() => setExpanded((prev) => !prev)}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.toggleBtn, pressed && settingsSharedStyles.pressed]}>
+          <ThemedText type="label" themeColor="primary">
+            {expanded ? 'Show less' : `Show more (${hiddenCount})`}
+          </ThemedText>
+        </Pressable>
       )}
     </View>
   );
@@ -151,13 +181,13 @@ export function SettingsExpensesSection({
 }: SettingsExpensesSectionProps) {
   return (
     <View style={settingsSharedStyles.section}>
-      <SectionHeader title="Expenses" />
       <Card style={settingsSharedStyles.group}>
         <CustomListEditorBlock
           title="Expense categories"
-          subtitle="Available in Add Expense and History filter tabs"
+          subtitle="Available in Add Expense and Activity filter tabs"
           builtInItems={DEFAULT_EXPENSE_CATEGORIES}
           items={categories}
+          maxTotal={MAX_TOTAL_CATEGORIES}
           newValue={newCategoryInput}
           isSaving={isSavingCategory}
           error={categoryError}
@@ -173,6 +203,7 @@ export function SettingsExpensesSection({
           subtitle="Available in the Add Expense payment method dropdown"
           builtInItems={DEFAULT_PAYMENT_METHODS}
           items={paymentMethods}
+          maxTotal={MAX_TOTAL_PAYMENT_METHODS}
           newValue={newPaymentMethodInput}
           isSaving={isSavingPaymentMethod}
           error={paymentMethodError}
@@ -202,7 +233,6 @@ export function SettingsAboutSection({
 }: SettingsAboutSectionProps) {
   return (
     <View style={settingsSharedStyles.section}>
-      <SectionHeader title="About" />
       <Card style={settingsSharedStyles.group}>
         <SettingRow title="Version" icon="info" value={version} />
         <SettingRow
@@ -218,6 +248,13 @@ export function SettingsAboutSection({
 }
 
 const styles = StyleSheet.create({
+  blockHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
   inlineAddRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   inlineAddInput: { flex: 1 },
+  toggleBtn: { alignSelf: 'flex-start', paddingVertical: 2 },
 });

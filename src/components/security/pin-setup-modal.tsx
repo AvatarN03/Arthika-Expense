@@ -1,13 +1,12 @@
 import { useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { PinPad } from '@/components/security/pin-pad';
 import { ThemedText } from '@/components/themed-text';
-import { ModalFormScaffold } from '@/components/ui/modal-sheet';
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
 import { SelectableChip } from '@/components/ui/selectable-chip';
 import { Spacing } from '@/constants/theme';
 import { ALLOWED_PIN_LENGTHS, type PinLength } from '@/domain/app-lock';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 export type PinFlowMode = 'setup' | 'change' | 'disable';
 
@@ -34,7 +33,6 @@ export function PinSetupModal({
   onChangePin,
   onDisablePin,
 }: PinSetupModalProps) {
-  const reducedMotion = useReducedMotion();
   const initialStep: PinFlowStep = mode === 'setup' ? 'enter_new' : 'verify_current';
 
   const [step, setStep] = useState<PinFlowStep>(initialStep);
@@ -136,19 +134,16 @@ export function PinSetupModal({
         : `Re-enter your ${selectedLength}-digit PIN to confirm.`;
 
   return (
-    <Modal
+    <BottomDrawerSheet
       visible={visible}
-      animationType={reducedMotion ? 'none' : 'slide'}
-      presentationStyle="pageSheet"
-      onRequestClose={() => {
-        if (!isBusy) onClose();
-      }}>
-      <ModalFormScaffold
-        title={title}
-        subtitle={subtitle}
-        maxWidth={480}
-        onClose={onClose}
-        closeDisabled={isBusy}>
+      title={title}
+      subtitle={subtitle}
+      closeDisabled={isBusy}
+      onClose={onClose}>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
         {step === 'enter_new' && (
           <View style={styles.lengthRow}>
             {ALLOWED_PIN_LENGTHS.map((len) => {
@@ -201,24 +196,33 @@ export function PinSetupModal({
             </ThemedText>
           )}
         </View>
-      </ModalFormScaffold>
-    </Modal>
+      </ScrollView>
+    </BottomDrawerSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  body: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two + 2,
+    paddingBottom: Spacing.four,
+    gap: Spacing.two,
+    flexGrow: 1,
+    justifyContent: 'space-between',
+  },
   lengthRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     gap: Spacing.two,
   },
   padWrap: {
-    paddingTop: Spacing.two,
+    paddingTop: Spacing.one,
   },
   feedback: {
     minHeight: 36,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: Spacing.two,
   },
   errorText: {
     textAlign: 'center',

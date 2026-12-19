@@ -84,6 +84,20 @@ There is intentionally no fake APK link. The release button reports that the And
 
 This prototype does not add analytics, sign-up, persistence, or a backend.
 
+## App screenshots showcase
+
+The `#app-preview` section currently renders crisp light-mode prototype previews inside CSS phone frames so there are no broken images or 404 requests. When you capture real light-mode Android screenshots (with sample data, privacy mode off):
+
+1. Save them in `website/assets/screenshots/` using these names (`.webp` or `.png`):
+   - `home.webp` / `home.png`
+   - `sources.webp` / `sources.png`
+   - `activity.webp` / `activity.png`
+   - `emis.webp` / `emis.png`
+2. Set the matching paths inside `screenshotFiles` at the top of `website/src/main.js` (for example, `home: './assets/screenshots/home.webp'`).
+3. Run `npm --prefix website run build` to publish them into `website/dist/`.
+
+`website/scripts/serve.mjs` already allows serving `.webp` and `.png` files for `home`, `sources`, `activity`, `emis`, and `settings` under `/assets/screenshots/`.
+
 ## Asset sources
 
 The SVGs in [assets/brand](./assets/brand) are unmodified copies of the color horizontal logo, reversed horizontal logo, and color symbol in the repository's original [ARTHIKA logo assets](../assets/ARTHIKA-logos/svg). The original app assets stay untouched. Website branding is self-contained for deployment with Vercel's outside-root access disabled.

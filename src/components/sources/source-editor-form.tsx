@@ -1,12 +1,19 @@
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ModalFormScaffold } from '@/components/ui/modal-sheet';
-import { SelectableChip } from '@/components/ui/selectable-chip';
-import { Spacing } from '@/constants/theme';
+import { SelectDropdown } from '@/components/ui/select-dropdown';
+import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { COMMON_CURRENCIES } from '@/database/repositories/display-preferences';
 import type {
@@ -16,27 +23,32 @@ import type {
   SourceDetails,
 } from '@/database/repositories/money-sources';
 import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
-import { parseMajorToMinor } from '@/lib/money';
+import { useTheme } from '@/hooks/use-theme';
+import { getCurrencyInfo, parseMajorToMinor } from '@/lib/money';
 
 type SourceEditorFormProps =
   | {
       mode: 'create';
+      visible: boolean;
       onClose: () => void;
       onCreate: (input: CreateMoneySource) => Promise<void>;
     }
   | {
       mode: 'edit';
+      visible: boolean;
       source: MoneySource;
       onClose: () => void;
       onUpdate: (input: SourceDetails) => Promise<void>;
     };
 
-const SOURCE_TYPES: MoneySourceType[] = ['bank', 'cash', 'wallet'];
+const SOURCE_TYPES: MoneySourceType[] = ['bank', 'cash', 'wallet', 'card'];
+const MAX_SOURCE_NAME_LENGTH = 25;
 
 /**
- * Modal form to create a new money source or edit an existing source's name and type.
+ * Two-thirds bottom drawer to create a new money source or edit an existing source.
  */
 export function SourceEditorForm(props: SourceEditorFormProps) {
+  const theme = useTheme();
   const { defaultCurrency } = useAppPreferences();
   const isEdit = props.mode === 'edit';
   const initialSource = isEdit ? props.source : null;
@@ -49,10 +61,18 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
 
+  const selectedCurrencyInfo = getCurrencyInfo(currency);
+
+  const currencyOptions = COMMON_CURRENCIES.includes(
+    currency as (typeof COMMON_CURRENCIES)[number],
+  )
+    ? COMMON_CURRENCIES
+    : [currency, ...COMMON_CURRENCIES];
+
   async function handleSave() {
     if (savingRef.current) return;
 
-    const trimmedName = name.trim();
+    const trimmedName = name.trim().slice(0, MAX_SOURCE_NAME_LENGTH);
     if (!trimmedName) {
       setError('Source name is required.');
       return;
@@ -77,7 +97,7 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
 
     let openingBalanceMinor: number;
     try {
-      openingBalanceMinor = parseMajorToMinor(balance);
+      openingBalanceMinor = parseMajorToMinor(balance || '0');
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -91,12 +111,6 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
       return;
     }
 
-    const currencyCode = currency.trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(currencyCode)) {
-      setError(`Use a three-letter currency code such as ${defaultCurrency}.`);
-      return;
-    }
-
     savingRef.current = true;
     setIsSaving(true);
     setError(null);
@@ -105,7 +119,7 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
         name: trimmedName,
         type,
         openingBalanceMinor,
-        currencyCode,
+        currencyCode: currency,
       });
       props.onClose();
     } catch (cause) {
@@ -116,119 +130,183 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
   }
 
   return (
-    <ModalFormScaffold
+    <BottomDrawerSheet
+      visible={props.visible}
       title={isEdit ? 'Edit source' : 'Add source'}
-      subtitle={
-        isEdit
-          ? 'Update source name or account type.'
-          : 'Track a new bank account, cash, or wallet.'
-      }
-      onClose={props.onClose}
-      closeDisabled={isSaving}>
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Name</ThemedText>
-        <Input
-          value={name}
-          onChangeText={(value) => {
-            setName(value);
-            setError(null);
-          }}
-          editable={!isSaving}
-          placeholder="e.g. Main bank account"
-          accessibilityLabel="Source name"
-        />
-      </View>
-
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Type</ThemedText>
-        <View style={styles.chipRow}>
-          {SOURCE_TYPES.map((item) => (
-            <SelectableChip
-              key={item}
-              label={SOURCE_TYPE_LABELS[item]}
-              selected={type === item}
-              disabled={isSaving}
-              accessibilityRole="radio"
-              onPress={() => {
-                setType(item);
-                setError(null);
-              }}
-            />
-          ))}
-        </View>
-      </View>
-
-      {!isEdit && (
-        <>
+      closeDisabled={isSaving}
+      onClose={props.onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}>
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
           <View style={styles.fieldGroup}>
-            <ThemedText type="label">Opening balance</ThemedText>
+            <ThemedText type="label" themeColor="textSecondary">
+              Name
+            </ThemedText>
             <Input
-              value={balance}
+              value={name}
               onChangeText={(value) => {
-                setBalance(value);
+                setName(value.slice(0, MAX_SOURCE_NAME_LENGTH));
                 setError(null);
               }}
               editable={!isSaving}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              accessibilityLabel="Opening balance"
+              maxLength={MAX_SOURCE_NAME_LENGTH}
+              autoFocus={!isEdit}
+              placeholder="e.g. Main bank account"
+              accessibilityLabel="Source name"
+              returnKeyType="next"
             />
-            <ThemedText type="small" themeColor="textSecondary">
-              Zero or greater, with up to two decimal places.
-            </ThemedText>
           </View>
 
-          <View style={styles.fieldGroup}>
-            <ThemedText type="label">Currency</ThemedText>
-            <View style={styles.chipRow}>
-              {COMMON_CURRENCIES.map((code) => (
-                <SelectableChip
-                  key={code}
-                  label={code}
-                  selected={currency.trim().toUpperCase() === code}
+          {!isEdit && (
+            <View
+              style={[
+                styles.amountCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                },
+              ]}>
+              <ThemedText type="label" themeColor="textSecondary">
+                Opening balance
+              </ThemedText>
+              <View style={styles.amountRow}>
+                <ThemedText
+                  type="title"
+                  themeColor="primary"
+                  style={styles.currencySymbol}>
+                  {selectedCurrencyInfo.symbol}
+                </ThemedText>
+                <TextInput
+                  value={balance}
+                  onChangeText={(value) => {
+                    setBalance(value);
+                    setError(null);
+                  }}
+                  editable={!isSaving}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor={theme.textSecondary}
+                  selectionColor={theme.primary}
+                  accessibilityLabel="Opening balance"
+                  style={[styles.amountInput, { color: theme.text }]}
+                />
+              </View>
+            </View>
+          )}
+
+          <View style={styles.rowPair}>
+            <View style={styles.rowHalf}>
+              <SelectDropdown
+                label="Type"
+                valueLabel={SOURCE_TYPE_LABELS[type]}
+                placeholder="Select type"
+                selectedValue={type}
+                disabled={isSaving}
+                options={SOURCE_TYPES.map((item) => ({
+                  value: item,
+                  label: SOURCE_TYPE_LABELS[item],
+                  icon: item,
+                }))}
+                onSelect={(value) => {
+                  setType(value as MoneySourceType);
+                  setError(null);
+                }}
+              />
+            </View>
+
+            {!isEdit && (
+              <View style={styles.rowHalf}>
+                <SelectDropdown
+                  label="Currency"
+                  valueLabel={`${selectedCurrencyInfo.symbol} ${selectedCurrencyInfo.code}`}
+                  placeholder="Currency"
+                  selectedValue={currency}
                   disabled={isSaving}
-                  accessibilityRole="radio"
-                  onPress={() => {
-                    setCurrency(code);
+                  options={currencyOptions.map((code) => {
+                    const info = getCurrencyInfo(code);
+                    return {
+                      value: code,
+                      label: `${info.code} — ${info.name}`,
+                      subtitle: info.country || undefined,
+                      trailing: info.symbol,
+                    };
+                  })}
+                  onSelect={(value) => {
+                    setCurrency(value);
                     setError(null);
                   }}
                 />
-              ))}
-            </View>
-            <Input
-              value={currency}
-              onChangeText={(value) => {
-                setCurrency(value);
-                setError(null);
+              </View>
+            )}
+          </View>
+
+          {error && (
+            <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+              {error}
+            </ThemedText>
+          )}
+
+          <View style={styles.footer}>
+            <Button
+              label={isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Save source'}
+              onPress={() => {
+                void handleSave();
               }}
-              editable={!isSaving}
-              placeholder={defaultCurrency}
-              autoCapitalize="characters"
-              maxLength={3}
-              accessibilityLabel="Currency code"
+              disabled={isSaving}
             />
           </View>
-        </>
-      )}
-
-      {error && (
-        <ThemedText themeColor="destructive" accessibilityRole="alert">
-          {error}
-        </ThemedText>
-      )}
-
-      <Button
-        label={
-          isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Save source'
-        }
-        onPress={handleSave}
-        disabled={isSaving}
-      />
-    </ModalFormScaffold>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BottomDrawerSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  fieldGroup: { gap: Spacing.two },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  flex: { flex: 1 },
+  body: {
+    padding: Spacing.three,
+    gap: Spacing.three,
+    paddingBottom: Spacing.four,
+  },
+  fieldGroup: {
+    gap: Spacing.one + 2,
+  },
+  rowPair: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  rowHalf: {
+    flex: 1,
+    minWidth: 0,
+  },
+  amountCard: {
+    borderRadius: Radii.large,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  currencySymbol: {
+    fontSize: 28,
+    lineHeight: 34,
+  },
+  amountInput: {
+    flex: 1,
+    fontFamily: FontFamilies.bold,
+    fontSize: 32,
+    lineHeight: 38,
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 4,
+  },
+  footer: {
+    paddingTop: Spacing.one,
+  },
 });

@@ -3,15 +3,16 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ShortfallWarningsCard } from '@/components/emis/shortfall-warnings-card';
 import { ExpenseDetailModal } from '@/components/expenses/expense-detail-modal';
+import { HomeBudgetCard } from '@/components/home/home-budget-card';
 import { HomeCashCard, type HomeCashMetrics } from '@/components/home/home-cash-card';
 import { HomeCashFlowCard } from '@/components/home/home-cash-flow-card';
+import { HomeHeroCard } from '@/components/home/home-hero-card';
 import {
   HomeQuickSetup,
   HomeRecentActivitySection,
@@ -28,6 +29,7 @@ import { useAppLock } from '@/contexts/app-lock-context';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
+import { createBudgetPreferencesRepository } from '@/database/repositories/budget-preferences';
 import {
   createEmiScheduleRepository,
   type EmiSchedule,
@@ -59,6 +61,7 @@ import {
   toPaidOccurrenceKeySet,
 } from '@/domain/emi-commitments';
 import {
+  calculateMonthlySpendingTotals,
   listUpcomingEmiPreview,
   localMonthBounds,
 } from '@/domain/spending-summary';
@@ -76,6 +79,7 @@ export default function HomeScreen() {
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const budgetRepository = useMemo(() => createBudgetPreferencesRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [allSources, setAllSources] = useState<MoneySource[]>([]);
@@ -85,6 +89,7 @@ export default function HomeScreen() {
   const [timelineTransactions, setTimelineTransactions] = useState<Transaction[]>([]);
   const [activeSchedules, setActiveSchedules] = useState<EmiSchedule[]>([]);
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
+  const [monthlyBudgetMinor, setMonthlyBudgetMinor] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isUpdatePickerVisible, setUpdatePickerVisible] = useState(false);
@@ -102,10 +107,6 @@ export default function HomeScreen() {
   const { hasPin } = useAppLock();
   const { isPrivacyEnabled } = usePrivacy();
   const redactReminderAmounts = isPrivacyEnabled || hasPin;
-  const { height: windowHeight } = useWindowDimensions();
-  const snapshotCardMinHeight = Math.round(
-    Math.min(Math.max(windowHeight * 0.36, 260), 380),
-  );
 
   const loadHomeData = useCallback(
     (isCancelled?: () => boolean) => {
@@ -129,6 +130,7 @@ export default function HomeScreen() {
         emiRepository.list({ status: 'active' }),
         transactionRepository.listAllEmiPayments(),
         preferencesRepository.get(),
+        budgetRepository.getMonthlyLimitMinor(),
       ])
         .then(
           ([
@@ -141,6 +143,7 @@ export default function HomeScreen() {
             schedules,
             payments,
             prefs,
+            budgetLimit,
           ]) => {
             if (isCancelled?.()) return;
             const hiddenSet = new Set(hiddenIds);
@@ -156,6 +159,7 @@ export default function HomeScreen() {
             setTimelineTransactions(timelineList);
             setActiveSchedules(schedules);
             setEmiPayments(payments);
+            setMonthlyBudgetMinor(budgetLimit);
             setLoadError(null);
             void syncAllRemindersFromData({
               schedules,
@@ -183,6 +187,7 @@ export default function HomeScreen() {
       transactionRepository,
       emiRepository,
       preferencesRepository,
+      budgetRepository,
       redactReminderAmounts,
       homeSnapshotTimeline,
     ],
@@ -247,9 +252,28 @@ export default function HomeScreen() {
     [activeSchedules, paidKeys, today],
   );
 
-  const primaryCurrency = activeBalances.totals[0]?.currencyCode ?? preferredCurrency;
+  const primaryCurrency =
+    activeBalances.totals.find((entry) => entry.currencyCode === preferredCurrency)
+      ?.currencyCode ??
+    activeBalances.totals[0]?.currencyCode ??
+    preferredCurrency;
+  const primaryTotalMinor =
+    activeBalances.totals.find((entry) => entry.currencyCode === primaryCurrency)
+      ?.totalMinor ?? 0;
   const secondaryTotals = activeBalances.totals.filter(
     (entry) => entry.currencyCode !== primaryCurrency,
+  );
+
+  const monthBounds = useMemo(() => localMonthBounds(), []);
+  const monthSpentMinor = useMemo(
+    () =>
+      calculateMonthlySpendingTotals({
+        transactions: monthTransactions,
+        sourceCurrencyById,
+        year: monthBounds.year,
+        monthIndex: monthBounds.monthIndex,
+      }).find((entry) => entry.currencyCode === primaryCurrency)?.spentMinor ?? 0,
+    [monthTransactions, sourceCurrencyById, monthBounds, primaryCurrency],
   );
 
   const snapshotCommitted =
@@ -309,23 +333,7 @@ export default function HomeScreen() {
       ),
     [monthExpenses, sourceCurrencyById, primaryCurrency],
   );
-  const sourceChart = useMemo(
-    () =>
-      buildBreakdownSegments(
-        sources
-          .filter((source) => source.currencyCode === primaryCurrency)
-          .map((source) => ({
-            id: source.id,
-            label: source.name,
-            valueMinor: balanceById.get(source.id)?.balanceMinor ?? source.openingBalanceMinor,
-          })),
-        { maxSegments: 5 },
-      ),
-    [sources, balanceById, primaryCurrency],
-  );
-
-  const hasInsightsData =
-    spendingChart.segments.length > 0 || sourceChart.segments.length > 0;
+  const hasInsightsData = spendingChart.segments.length > 0;
 
   return (
     <ThemedView style={styles.screen}>
@@ -344,11 +352,40 @@ export default function HomeScreen() {
                 <HomeQuickSetup />
               ) : (
                 <>
+                  <HomeHeroCard
+                    primaryCurrency={primaryCurrency}
+                    totalBalanceMinor={primaryTotalMinor}
+                    secondaryTotals={secondaryTotals}
+                    committedMinor={snapshotCommitted}
+                    monthSpentMinor={monthSpentMinor}
+                    monthLabel={monthBounds.monthLabel}
+                  />
+
                   <ShortfallWarningsCard
                     shortfalls={shortfalls}
                     sourceNameById={sourceNameById}
                     horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
                     horizonEndDateLabel={formatYyyyMmDdShort(horizonEndDate)}
+                  />
+
+                  {monthlyBudgetMinor !== null && (
+                    <HomeBudgetCard
+                      monthLabel={monthBounds.monthLabel}
+                      currencyCode={primaryCurrency}
+                      spentMinor={monthSpentMinor}
+                      limitMinor={monthlyBudgetMinor}
+                    />
+                  )}
+
+                  <HomeCashFlowCard
+                    timelineLabel={timelineLabel}
+                    primaryCurrency={primaryCurrency}
+                    totalExpenseMinor={cashFlowChart.totalExpenseMinor}
+                    totalIncomeMinor={cashFlowChart.totalIncomeMinor}
+                    bars={cashFlowChart.bars}
+                    snapshotCommittedMinor={snapshotCommitted}
+                    totalUnpaidCount={totalUnpaidCount}
+                    onOpenTimelineMenu={() => setTimelineMenuVisible(true)}
                   />
 
                   {cashMetrics && (
@@ -360,18 +397,6 @@ export default function HomeScreen() {
                       }}
                     />
                   )}
-
-                  <HomeCashFlowCard
-                    timelineLabel={timelineLabel}
-                    minHeight={snapshotCardMinHeight}
-                    primaryCurrency={primaryCurrency}
-                    totalExpenseMinor={cashFlowChart.totalExpenseMinor}
-                    totalIncomeMinor={cashFlowChart.totalIncomeMinor}
-                    bars={cashFlowChart.bars}
-                    snapshotCommittedMinor={snapshotCommitted}
-                    totalUnpaidCount={totalUnpaidCount}
-                    onOpenTimelineMenu={() => setTimelineMenuVisible(true)}
-                  />
 
                   <HomeUpcomingEmisSection
                     preview={upcomingPreview}
@@ -390,22 +415,12 @@ export default function HomeScreen() {
                   {hasInsightsData && (
                     <View style={styles.section}>
                       <SectionHeader title="Insights" />
-                      {spendingChart.segments.length > 0 && (
-                        <BreakdownBarChart
-                          title="Spending by category"
-                          subtitle={secondaryTotals.length > 0 ? primaryCurrency : undefined}
-                          segments={spendingChart.segments}
-                          currencyCode={primaryCurrency}
-                        />
-                      )}
-                      {sourceChart.segments.length > 0 && (
-                        <BreakdownBarChart
-                          title="Money across sources"
-                          subtitle={secondaryTotals.length > 0 ? primaryCurrency : undefined}
-                          segments={sourceChart.segments}
-                          currencyCode={primaryCurrency}
-                        />
-                      )}
+                      <BreakdownBarChart
+                        title="Spending by category"
+                        subtitle={secondaryTotals.length > 0 ? primaryCurrency : undefined}
+                        segments={spendingChart.segments}
+                        currencyCode={primaryCurrency}
+                      />
                     </View>
                   )}
                 </>

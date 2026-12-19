@@ -14,6 +14,7 @@ import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { ThemedView } from '@/components/themed-view';
+import { ToastProvider } from '@/components/ui/toast';
 import { Colors } from '@/constants/theme';
 import { AppLockProvider } from '@/contexts/app-lock-context';
 import { AppPreferencesProvider, useAppPreferences } from '@/contexts/app-preferences-context';
@@ -24,22 +25,55 @@ void SplashScreen.preventAutoHideAsync();
 
 function ThemedAppShell() {
   const { resolvedColorScheme } = useAppPreferences();
+  const palette = Colors[resolvedColorScheme];
+  const baseNavTheme = resolvedColorScheme === 'dark' ? DarkTheme : DefaultTheme;
+  const navigationTheme = {
+    ...baseNavTheme,
+    colors: {
+      ...baseNavTheme.colors,
+      background: palette.background,
+      card: palette.surface,
+      border: palette.border,
+      primary: palette.primary,
+      text: palette.text,
+    },
+  };
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(Colors[resolvedColorScheme].background).catch(() => {});
-  }, [resolvedColorScheme]);
+    void SystemUI.setBackgroundColorAsync(palette.background).catch(() => {});
+  }, [palette.background]);
 
   return (
-    <ThemeProvider value={resolvedColorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={navigationTheme}>
       <StatusBar style={resolvedColorScheme === 'dark' ? 'light' : 'dark'} />
       <AppLockProvider>
         <PrivacyProvider>
-          <ThemedView style={styles.container}>
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="settings" />
-            </Stack>
-          </ThemedView>
+          <ToastProvider>
+            <ThemedView style={styles.container}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: palette.background },
+                }}>
+                <Stack.Screen
+                  name="(tabs)"
+                  options={{
+                    freezeOnBlur: true,
+                  }}
+                />
+                <Stack.Screen
+                  name="settings"
+                  options={{
+                    presentation: 'card',
+                    animation: 'slide_from_right',
+                    gestureEnabled: true,
+                    fullScreenGestureEnabled: true,
+                    contentStyle: { backgroundColor: palette.background },
+                  }}
+                />
+              </Stack>
+            </ThemedView>
+          </ToastProvider>
         </PrivacyProvider>
       </AppLockProvider>
     </ThemeProvider>

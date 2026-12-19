@@ -57,6 +57,7 @@ const DEFAULT_PAYMENT_METHOD_BY_SOURCE: Record<MoneySourceType, string> = {
   cash: 'Cash',
   wallet: 'UPI',
   bank: 'UPI',
+  card: 'Card',
 };
 
 type AddExpenseFormProps = {

@@ -10,15 +10,15 @@ import { Platform } from 'react-native';
 export const Colors = {
   light: {
     text: '#11181C',
-    background: '#F6F8F7',
-    backgroundElement: '#EDF1EF',
+    background: '#F4F6F5',
+    backgroundElement: '#ECF0EE',
     backgroundSelected: '#DCF5EA',
     surface: '#FFFFFF',
-    border: '#DFE6E2',
+    border: '#E3E8E5',
     textSecondary: '#5A6660',
     primary: '#077352',
     primaryForeground: '#FFFFFF',
-    positive: '#047857',
+    positive: '#15803D',
     warning: '#A35205',
     warningForeground: '#FFFFFF',
     destructive: '#C92020',
@@ -40,7 +40,7 @@ export const Colors = {
     backgroundElement: '#1A221F',
     backgroundSelected: '#163329',
     surface: '#121816',
-    border: '#232E2A',
+    border: '#1E2824',
     textSecondary: '#8F9E97',
     primary: '#18B57E',
     primaryForeground: '#062017',
@@ -63,8 +63,8 @@ export const Colors = {
 } as const;
 
 export const ChartSeriesColors = {
-  light: ['#077352', '#179E75', '#2FBF8B', '#5CC49E', '#0D4F3B'],
-  dark: ['#18B57E', '#34D399', '#6EE7B7', '#0E8A61', '#A7F3D0'],
+  light: ['#077352', '#2563EB', '#D97706', '#7C3AED', '#64748B'],
+  dark: ['#18B57E', '#60A5FA', '#FBBF24', '#A78BFA', '#94A3B8'],
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;

@@ -4,7 +4,28 @@ import { readAppSetting, upsertAppSetting } from './app-settings';
 export const THEME_PREFERENCES = ['system', 'light', 'dark'] as const;
 export type ThemePreference = (typeof THEME_PREFERENCES)[number];
 
-export const COMMON_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD'] as const;
+export const COMMON_CURRENCIES = [
+  'INR',
+  'USD',
+  'EUR',
+  'GBP',
+  'AED',
+  'SGD',
+  'AUD',
+  'CAD',
+  'JPY',
+  'CNY',
+  'CHF',
+  'SAR',
+  'QAR',
+  'MYR',
+  'THB',
+  'PHP',
+  'IDR',
+  'KRW',
+  'BRL',
+  'ZAR',
+] as const;
 
 export const HOME_SNAPSHOT_TIMELINES = ['7d', 'month', 'last_month', '3m', '6m', '1y', 'all'] as const;
 export type HomeSnapshotTimeline = (typeof HOME_SNAPSHOT_TIMELINES)[number];

@@ -1,13 +1,15 @@
-import { View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import {
   SettingRow,
   settingsSharedStyles,
 } from '@/components/settings/setting-row';
 import { ThemedText } from '@/components/themed-text';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Card } from '@/components/ui/card';
-import { SectionHeader } from '@/components/ui/section-header';
+import { SelectDropdown } from '@/components/ui/select-dropdown';
 import { SelectableChip } from '@/components/ui/selectable-chip';
+import { Radii, Spacing } from '@/constants/theme';
 import {
   COMMON_CURRENCIES,
   HOME_SNAPSHOT_TIMELINES,
@@ -17,6 +19,7 @@ import {
 } from '@/database/repositories/display-preferences';
 import { HOME_SNAPSHOT_TIMELINE_LABELS } from '@/domain/chart-data';
 import { useTheme } from '@/hooks/use-theme';
+import { getCurrencyInfo } from '@/lib/money';
 
 const THEME_LABELS: Record<ThemePreference, string> = {
   system: 'System',
@@ -33,40 +36,93 @@ const THEME_SUBTITLES: Record<ThemePreference, string> = {
 type SettingsDataSectionProps = {
   isBusy: boolean;
   isExporting: boolean;
+  isExportingCsv: boolean;
   isPicking: boolean;
   feedback: { tone: 'positive' | 'destructive'; text: string } | null;
   onExport: () => void;
+  onExportCsv: () => void;
   onRestore: () => void;
 };
 
 /**
- * JSON backup export and restore controls for Settings.
+ * JSON backup export, CSV export, and restore controls for Settings.
  */
 export function SettingsDataSection({
   isBusy,
   isExporting,
+  isExportingCsv,
   isPicking,
   feedback,
   onExport,
+  onExportCsv,
   onRestore,
 }: SettingsDataSectionProps) {
+  const theme = useTheme();
+
   return (
     <View style={settingsSharedStyles.section}>
-      <SectionHeader title="Data" />
       <Card style={settingsSharedStyles.group}>
         <SettingRow
-          title="Backup"
-          subtitle="Export your local data as a JSON file"
-          disabled={isBusy}
-          value={isExporting ? 'Exporting…' : undefined}
-          onPress={onExport}
+          icon="sync"
+          title="Backup (JSON)"
+          subtitle="Export local data as a JSON file"
+          trailing={
+            <Pressable
+              onPress={onExport}
+              disabled={isBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Export JSON backup"
+              style={({ pressed }) => [
+                styles.exportButton,
+                { backgroundColor: theme.primary },
+                isBusy && styles.disabled,
+                pressed && !isBusy && styles.pressed,
+              ]}>
+              <ThemedText type="smallBold" themeColor="primaryForeground">
+                {isExporting ? 'Exporting…' : 'Export'}
+              </ThemedText>
+            </Pressable>
+          }
         />
         <SettingRow
+          icon="chart"
+          title="Export CSV"
+          subtitle="Export transactions for Excel or Sheets"
+          separated
+          trailing={
+            <Pressable
+              onPress={onExportCsv}
+              disabled={isBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Export CSV transactions"
+              style={({ pressed }) => [
+                styles.exportButton,
+                { backgroundColor: theme.primary },
+                isBusy && styles.disabled,
+                pressed && !isBusy && styles.pressed,
+              ]}>
+              <ThemedText type="smallBold" themeColor="primaryForeground">
+                {isExportingCsv ? 'Exporting…' : 'Export'}
+              </ThemedText>
+            </Pressable>
+          }
+        />
+        <SettingRow
+          icon="arrow-right"
           title="Restore"
           subtitle="Replace local data from a backup file"
           separated
           disabled={isBusy}
-          value={isPicking ? 'Reading…' : undefined}
+          trailing={
+            <View style={styles.restoreTrailing}>
+              {isPicking && (
+                <ThemedText type="label" themeColor="textSecondary">
+                  Reading…
+                </ThemedText>
+              )}
+              <AppIcon name="chevron-right" size={16} colorKey="textSecondary" />
+            </View>
+          }
           onPress={onRestore}
         />
         {feedback && (
@@ -78,14 +134,15 @@ export function SettingsDataSection({
             {feedback.text}
           </ThemedText>
         )}
-        <ThemedText
-          type="small"
-          themeColor="textSecondary"
-          style={settingsSharedStyles.caveatText}>
-          Backups are unencrypted JSON files stored or shared where you choose. PIN,
-          biometric, and auto-lock settings are never exported.
-        </ThemedText>
       </Card>
+
+      <ThemedText
+        type="label"
+        themeColor="textSecondary"
+        style={styles.footnote}>
+        Backups are unencrypted JSON files stored or shared where you choose. PIN,
+        biometric, and auto-lock settings are never exported.
+      </ThemedText>
     </View>
   );
 }
@@ -127,7 +184,6 @@ export function SettingsAppearanceSection({
 
   return (
     <View style={settingsSharedStyles.section}>
-      <SectionHeader title="Appearance" />
       <Card style={settingsSharedStyles.group}>
         <View style={[settingsSharedStyles.prefBlock, { borderTopWidth: 0 }]}>
           <ThemedText type="smallBold">Theme</ThemedText>
@@ -150,42 +206,44 @@ export function SettingsAppearanceSection({
 
         <View
           style={[settingsSharedStyles.prefBlock, { borderTopColor: theme.border }]}>
-          <ThemedText type="smallBold">Default currency</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Used when adding sources or showing empty-state previews
-          </ThemedText>
-          <View style={settingsSharedStyles.chipRow}>
-            {currencyOptions.map((code) => (
-              <SelectableChip
-                key={code}
-                label={code}
-                selected={defaultCurrency === code}
-                disabled={isUpdatingCurrency}
-                accessibilityRole="radio"
-                onPress={() => onSelectCurrency(code)}
-              />
-            ))}
-          </View>
+          <SelectDropdown
+            label="Default currency"
+            valueLabel={(() => {
+              const info = getCurrencyInfo(defaultCurrency);
+              return info.country
+                ? `${info.symbol} ${info.code} — ${info.name} (${info.country})`
+                : info.code;
+            })()}
+            placeholder="Select currency"
+            selectedValue={defaultCurrency}
+            disabled={isUpdatingCurrency}
+            options={currencyOptions.map((code) => {
+              const info = getCurrencyInfo(code);
+              return {
+                value: code,
+                label: `${info.code} — ${info.name}`,
+                subtitle: info.country || undefined,
+                trailing: info.symbol,
+              };
+            })}
+            onSelect={onSelectCurrency}
+          />
         </View>
 
         <View
           style={[settingsSharedStyles.prefBlock, { borderTopColor: theme.border }]}>
-          <ThemedText type="smallBold">Home cash flow timeline</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Period shown in the Home Cash Flow graph
-          </ThemedText>
-          <View style={settingsSharedStyles.chipRow}>
-            {HOME_SNAPSHOT_TIMELINES.map((option) => (
-              <SelectableChip
-                key={option}
-                label={HOME_SNAPSHOT_TIMELINE_LABELS[option]}
-                selected={homeSnapshotTimeline === option}
-                disabled={isUpdatingTimeline}
-                accessibilityRole="radio"
-                onPress={() => onSelectHomeTimeline(option)}
-              />
-            ))}
-          </View>
+          <SelectDropdown
+            label="Home cash flow timeline"
+            valueLabel={HOME_SNAPSHOT_TIMELINE_LABELS[homeSnapshotTimeline]}
+            placeholder="Select timeline"
+            selectedValue={homeSnapshotTimeline}
+            disabled={isUpdatingTimeline}
+            options={HOME_SNAPSHOT_TIMELINES.map((option) => ({
+              value: option,
+              label: HOME_SNAPSHOT_TIMELINE_LABELS[option],
+            }))}
+            onSelect={(value) => onSelectHomeTimeline(value as HomeSnapshotTimeline)}
+          />
         </View>
 
         {error && (
@@ -201,3 +259,24 @@ export function SettingsAppearanceSection({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  exportButton: {
+    minHeight: 36,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radii.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  restoreTrailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one + 2,
+  },
+  footnote: {
+    paddingHorizontal: Spacing.one,
+    lineHeight: 18,
+  },
+  pressed: { opacity: 0.72 },
+  disabled: { opacity: 0.45 },
+});

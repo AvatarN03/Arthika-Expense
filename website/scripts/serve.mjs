@@ -14,6 +14,13 @@ const files = new Map([
   ...['manrope-variable.ttf', 'instrument-serif-italic.ttf'].map((file) => [
     `/assets/fonts/${file}`, [`assets/fonts/${file}`, 'font/ttf'],
   ]),
+  ...['gsap.min.js', 'ScrollTrigger.min.js'].map((file) => [
+    `/assets/vendor/${file}`, [`assets/vendor/${file}`, 'text/javascript; charset=utf-8'],
+  ]),
+  ...['home', 'sources', 'activity', 'emis', 'settings'].flatMap((name) => [
+    [`/assets/screenshots/${name}.webp`, [`assets/screenshots/${name}.webp`, 'image/webp']],
+    [`/assets/screenshots/${name}.png`, [`assets/screenshots/${name}.png`, 'image/png']],
+  ]),
 ]);
 const port = Number(process.env.PORT || 4173);
 const server = createServer(async (request, response) => {

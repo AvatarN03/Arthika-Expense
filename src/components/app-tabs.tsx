@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
 import { AddExpenseForm } from '@/components/expenses/add-expense-form';
+import { AddIncomeForm } from '@/components/expenses/add-income-form';
 import { ThemedText } from '@/components/themed-text';
+import { TransferForm } from '@/components/transfers/transfer-form';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
@@ -14,6 +16,13 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 
 type PrimaryRouteName = 'index' | 'sources' | 'activity' | 'emis';
+type QuickEntryMode = 'expense' | 'income' | 'transfer';
+
+const QUICK_ENTRY_MODES: readonly { key: QuickEntryMode; label: string }[] = [
+  { key: 'expense', label: 'Expense' },
+  { key: 'income', label: 'Income' },
+  { key: 'transfer', label: 'Transfer' },
+];
 
 const PRIMARY_TABS: readonly {
   name: PrimaryRouteName;
@@ -185,6 +194,7 @@ export default function AppTabs() {
   const theme = useTheme();
   const pathname = usePathname();
   const [isAddExpenseVisible, setAddExpenseVisible] = useState(false);
+  const [entryMode, setEntryMode] = useState<QuickEntryMode>('expense');
   const reducedMotion = useReducedMotion();
   const { notifyDataChanged } = useAppPreferences();
 
@@ -218,12 +228,13 @@ export default function AppTabs() {
 
   function handleCloseAddExpense() {
     setAddExpenseVisible(false);
+    setEntryMode('expense');
   }
 
   // DatabaseProvider gates startup, so tabs only mount on the initialized client.
   return (
     <View style={[styles.shell, { backgroundColor: theme.background }]}>
-      {isPrimaryTab && <AppHeader />}
+      <AppHeader />
       <GestureDetector gesture={swipeGesture}>
         <View style={styles.tabsContainer}>
           <Tabs
@@ -265,10 +276,77 @@ export default function AppTabs() {
                 styles.sheetContainer,
                 { backgroundColor: theme.background },
               ]}>
-              <AddExpenseForm
-                onClose={handleCloseAddExpense}
-                onSaved={notifyDataChanged}
-              />
+              <View
+                style={[
+                  styles.sheetModeBar,
+                  { borderBottomColor: theme.border },
+                ]}>
+                <View
+                  style={[
+                    styles.segmentedTrack,
+                    { backgroundColor: theme.backgroundElement },
+                  ]}>
+                  {QUICK_ENTRY_MODES.map((mode) => {
+                    const active = entryMode === mode.key;
+                    return (
+                      <Pressable
+                        key={mode.key}
+                        onPress={() => setEntryMode(mode.key)}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: active }}
+                        style={[
+                          styles.segmentedOption,
+                          active && {
+                            backgroundColor: theme.surface,
+                            shadowColor: theme.shadow,
+                          },
+                        ]}>
+                        <ThemedText
+                          type={active ? 'smallBold' : 'small'}
+                          themeColor={
+                            active
+                              ? mode.key === 'income'
+                                ? 'positive'
+                                : mode.key === 'expense'
+                                  ? 'destructive'
+                                  : 'primary'
+                              : 'textSecondary'
+                          }>
+                          {mode.label}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Pressable
+                  onPress={handleCloseAddExpense}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close sheet"
+                  hitSlop={8}
+                  style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.pressed]}>
+                  <AppIcon name="close" size={18} colorKey="textSecondary" />
+                </Pressable>
+              </View>
+
+              {entryMode === 'expense' ? (
+                <AddExpenseForm
+                  onClose={handleCloseAddExpense}
+                  onSaved={notifyDataChanged}
+                />
+              ) : entryMode === 'income' ? (
+                <AddIncomeForm
+                  onClose={handleCloseAddExpense}
+                  onSaved={notifyDataChanged}
+                />
+              ) : (
+                <TransferForm
+                  onClose={handleCloseAddExpense}
+                  onSaved={() => {
+                    notifyDataChanged();
+                    handleCloseAddExpense();
+                  }}
+                />
+              )}
             </View>
           </View>
         )}
@@ -343,10 +421,43 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheetContainer: {
-    height: '83.33%',
+    height: '86%',
     width: '100%',
     borderTopLeftRadius: Radii.large,
     borderTopRightRadius: Radii.large,
     overflow: 'hidden',
+  },
+  sheetModeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  segmentedTrack: {
+    flex: 1,
+    flexDirection: 'row',
+    borderRadius: Radii.medium,
+    padding: 3,
+    gap: 2,
+  },
+  segmentedOption: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: Radii.small + 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  sheetCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

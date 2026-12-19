@@ -8,11 +8,11 @@
 
 export const BACKUP_FORMAT = 'arthika-backup';
 export const BACKUP_FORMAT_VERSION = 1;
-export const SUPPORTED_BACKUP_SCHEMA_VERSION = 9;
+export const SUPPORTED_BACKUP_SCHEMA_VERSION = 11;
 export const RESTORE_POLICY = 'replace-all' as const;
 
-export type BackupMoneySourceType = 'bank' | 'cash' | 'wallet';
-export type BackupTransactionType = 'expense' | 'transfer' | 'adjustment';
+export type BackupMoneySourceType = 'bank' | 'cash' | 'wallet' | 'card';
+export type BackupTransactionType = 'expense' | 'income' | 'transfer' | 'adjustment';
 export type BackupTransactionDirection = 'debit' | 'credit';
 export type BackupEmiFrequency = 'monthly' | 'weekly' | 'quarterly';
 export type BackupEmiStatus = 'active' | 'paused' | 'completed';
@@ -116,8 +116,8 @@ export type BackupSummary = {
 const BLOCKED_SETTING_KEY_PATTERN =
   /(^|[._-])(pin|secret|passcode|password|salt|hash|biometric|biometrics|auth|security|auto_lock|autolock)([._-]|$)/i;
 
-const SOURCE_TYPES = new Set<string>(['bank', 'cash', 'wallet']);
-const TRANSACTION_TYPES = new Set<string>(['expense', 'transfer', 'adjustment']);
+const SOURCE_TYPES = new Set<string>(['bank', 'cash', 'wallet', 'card']);
+const TRANSACTION_TYPES = new Set<string>(['expense', 'income', 'transfer', 'adjustment']);
 const TRANSACTION_DIRECTIONS = new Set<string>(['debit', 'credit']);
 const EMI_FREQUENCIES = new Set<string>(['monthly', 'weekly', 'quarterly']);
 const EMI_STATUSES = new Set<string>(['active', 'paused', 'completed']);

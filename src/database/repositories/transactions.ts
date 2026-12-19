@@ -9,7 +9,7 @@ import {
 } from '../../lib/validation';
 import type { DatabaseClient, DatabaseSession } from '../client';
 
-export type TransactionType = 'expense' | 'transfer' | 'adjustment';
+export type TransactionType = 'expense' | 'income' | 'transfer' | 'adjustment';
 export type TransactionDirection = 'debit' | 'credit';
 
 export type Transaction = {
@@ -35,6 +35,12 @@ type BaseCreateTransaction = {
 };
 
 export type CreateExpense = BaseCreateTransaction & {
+  category?: string | null;
+  description?: string | null;
+  paymentMethod?: string | null;
+};
+
+export type CreateIncome = BaseCreateTransaction & {
   category?: string | null;
   description?: string | null;
   paymentMethod?: string | null;
@@ -124,7 +130,7 @@ type EmiPaymentRow = {
 };
 
 type NormalizedTransaction = {
-  type: 'expense' | 'adjustment';
+  type: 'expense' | 'income' | 'adjustment';
   direction: TransactionDirection;
   amountMinor: number;
   sourceId: string;
@@ -235,6 +241,20 @@ export function createTransactionRepository(client: DatabaseClient) {
         description: expense.description,
         paymentMethod: expense.paymentMethod,
         occurredAt: expense.occurredAt,
+      });
+    },
+
+    createIncome(input: CreateIncome): Promise<Transaction> {
+      const income = validateExpense(input);
+      return insert(client, {
+        type: 'income',
+        direction: 'credit',
+        amountMinor: income.amountMinor,
+        sourceId: income.sourceId,
+        category: income.category,
+        description: income.description,
+        paymentMethod: income.paymentMethod,
+        occurredAt: income.occurredAt,
       });
     },
 

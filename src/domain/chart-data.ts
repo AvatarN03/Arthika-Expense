@@ -449,7 +449,7 @@ export function buildCashFlowTimelineBars(input: {
         throw new Error('Expense bucket total exceeds the safe integer limit.');
       }
       bucket.expenseMinor = next;
-    } else if (tx.type === 'adjustment' && tx.direction === 'credit') {
+    } else if ((tx.type === 'income' || tx.type === 'adjustment') && tx.direction === 'credit') {
       const next = bucket.incomeMinor + tx.amountMinor;
       if (!Number.isSafeInteger(next)) {
         throw new Error('Income bucket total exceeds the safe integer limit.');

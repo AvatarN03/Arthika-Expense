@@ -67,6 +67,7 @@ import {
   cancelEmiScheduleReminders,
   rescheduleEmiSchedule,
 } from '@/services/emi-reminders';
+import { notificationService } from '@/services/notifications';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
 export default function EmisScreen() {
@@ -284,7 +285,14 @@ export default function EmisScreen() {
   }
 
   async function handleCreate(input: CreateEmiSchedule) {
+    const isFirstEmi = schedules.length === 0;
     const created = await emiRepository.create(input);
+    if (isFirstEmi && reminderPrefs.emiRemindersEnabled) {
+      const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
+      if (status === 'undetermined') {
+        await notificationService.requestPermissions().catch(() => 'unsupported' as const);
+      }
+    }
     void rescheduleEmiSchedule({
       schedule: created,
       sourceName: sourceNameById.get(created.sourceId),

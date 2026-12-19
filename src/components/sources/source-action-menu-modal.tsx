@@ -1,6 +1,7 @@
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Radii, Spacing } from '@/constants/theme';
 import type { MoneySource } from '@/database/repositories/money-sources';
 import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
@@ -34,12 +35,19 @@ export function SourceActionMenuModal({
 }: SourceActionMenuModalProps) {
   const theme = useTheme();
 
-  const actions = target
+  const actions: {
+    key: string;
+    icon: AppIconName;
+    label: string;
+    tone: 'text' | 'destructive';
+    onPress: () => void;
+  }[] = target
     ? [
         {
           key: 'update',
-          label: target.type === 'cash' ? 'Count cash' : 'Update balance',
-          tone: 'text' as const,
+          icon: 'adjustment',
+          label: target.type === 'cash' ? 'Count cash' : 'Reconcile balance',
+          tone: 'text',
           onPress: () => {
             onClose();
             onUpdateBalance(target.id);
@@ -47,8 +55,9 @@ export function SourceActionMenuModal({
         },
         {
           key: 'edit',
+          icon: 'settings',
           label: 'Edit',
-          tone: 'text' as const,
+          tone: 'text',
           onPress: () => {
             onClose();
             onEdit(target.id);
@@ -56,8 +65,9 @@ export function SourceActionMenuModal({
         },
         {
           key: 'history',
+          icon: 'list',
           label: 'History',
-          tone: 'text' as const,
+          tone: 'text',
           onPress: () => {
             onClose();
             onHistory(target.id);
@@ -65,10 +75,9 @@ export function SourceActionMenuModal({
         },
         {
           key: 'hide',
-          label: isHidden
-            ? 'Show in overview & expenses'
-            : 'Hide from overview & expenses',
-          tone: 'text' as const,
+          icon: isHidden ? 'eye' : 'eye-off',
+          label: isHidden ? 'Show' : 'Hide',
+          tone: 'text',
           onPress: () => {
             onClose();
             onToggleHide(target);
@@ -76,8 +85,9 @@ export function SourceActionMenuModal({
         },
         {
           key: 'archive',
+          icon: 'close',
           label: isArchiving ? 'Archiving…' : 'Archive',
-          tone: 'destructive' as const,
+          tone: 'destructive',
           onPress: () => {
             onClose();
             onRequestArchive(target);
@@ -103,7 +113,14 @@ export function SourceActionMenuModal({
               styles.menuCard,
               { backgroundColor: theme.surface, borderColor: theme.border },
             ]}>
-            <View style={[styles.menuHeader, { borderBottomColor: theme.border }]}>
+            <View
+              style={[
+                styles.menuHeader,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderBottomColor: theme.border,
+                },
+              ]}>
               <ThemedText type="smallBold" numberOfLines={1}>
                 {target.name}
               </ThemedText>
@@ -125,6 +142,11 @@ export function SourceActionMenuModal({
                   },
                   pressed && { backgroundColor: theme.backgroundElement },
                 ]}>
+                <AppIcon
+                  name={action.icon}
+                  size={17}
+                  colorKey={action.tone === 'destructive' ? 'destructive' : 'textSecondary'}
+                />
                 <ThemedText type="small" themeColor={action.tone}>
                   {action.label}
                 </ThemedText>
@@ -153,14 +175,16 @@ const styles = StyleSheet.create({
   },
   menuHeader: {
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 2,
+    paddingVertical: Spacing.two + 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 2,
   },
   menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two + 2,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
     minHeight: 46,
-    justifyContent: 'center',
   },
 });

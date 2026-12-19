@@ -16,7 +16,63 @@ const CURRENCY_LOCALE_MAP: Record<string, string> = {
   EUR: 'en-IE',
   AED: 'en-AE',
   SGD: 'en-SG',
+  AUD: 'en-AU',
+  CAD: 'en-CA',
+  JPY: 'ja-JP',
+  CNY: 'zh-CN',
+  CHF: 'de-CH',
+  SAR: 'ar-SA',
+  QAR: 'ar-QA',
+  MYR: 'en-MY',
+  THB: 'th-TH',
+  PHP: 'en-PH',
+  IDR: 'id-ID',
+  KRW: 'ko-KR',
+  BRL: 'pt-BR',
+  ZAR: 'en-ZA',
 };
+
+export type CurrencyInfo = {
+  code: string;
+  symbol: string;
+  name: string;
+  country: string;
+};
+
+export const CURRENCY_DIRECTORY: Record<string, CurrencyInfo> = {
+  INR: { code: 'INR', symbol: '₹', name: 'Indian Rupee', country: 'India' },
+  USD: { code: 'USD', symbol: '$', name: 'US Dollar', country: 'United States' },
+  EUR: { code: 'EUR', symbol: '€', name: 'Euro', country: 'European Union' },
+  GBP: { code: 'GBP', symbol: '£', name: 'British Pound', country: 'United Kingdom' },
+  AED: { code: 'AED', symbol: 'د.إ', name: 'UAE Dirham', country: 'United Arab Emirates' },
+  SGD: { code: 'SGD', symbol: 'S$', name: 'Singapore Dollar', country: 'Singapore' },
+  AUD: { code: 'AUD', symbol: 'A$', name: 'Australian Dollar', country: 'Australia' },
+  CAD: { code: 'CAD', symbol: 'C$', name: 'Canadian Dollar', country: 'Canada' },
+  JPY: { code: 'JPY', symbol: '¥', name: 'Japanese Yen', country: 'Japan' },
+  CNY: { code: 'CNY', symbol: '¥', name: 'Chinese Yuan', country: 'China' },
+  CHF: { code: 'CHF', symbol: 'CHF', name: 'Swiss Franc', country: 'Switzerland' },
+  SAR: { code: 'SAR', symbol: '﷼', name: 'Saudi Riyal', country: 'Saudi Arabia' },
+  QAR: { code: 'QAR', symbol: 'ر.ق', name: 'Qatari Riyal', country: 'Qatar' },
+  MYR: { code: 'MYR', symbol: 'RM', name: 'Malaysian Ringgit', country: 'Malaysia' },
+  THB: { code: 'THB', symbol: '฿', name: 'Thai Baht', country: 'Thailand' },
+  PHP: { code: 'PHP', symbol: '₱', name: 'Philippine Peso', country: 'Philippines' },
+  IDR: { code: 'IDR', symbol: 'Rp', name: 'Indonesian Rupiah', country: 'Indonesia' },
+  KRW: { code: 'KRW', symbol: '₩', name: 'South Korean Won', country: 'South Korea' },
+  BRL: { code: 'BRL', symbol: 'R$', name: 'Brazilian Real', country: 'Brazil' },
+  ZAR: { code: 'ZAR', symbol: 'R', name: 'South African Rand', country: 'South Africa' },
+};
+
+/** Returns display metadata (symbol, name, country) for a currency code. */
+export function getCurrencyInfo(currencyCode: string): CurrencyInfo {
+  return (
+    CURRENCY_DIRECTORY[currencyCode] ?? {
+      code: currencyCode,
+      symbol: currencyCode,
+      name: currencyCode,
+      country: '',
+    }
+  );
+}
 
 function resolveCurrencyLocale(currencyCode: string): string | undefined {
   return CURRENCY_LOCALE_MAP[currencyCode];

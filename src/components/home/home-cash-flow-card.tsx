@@ -17,7 +17,6 @@ import { useTheme } from '@/hooks/use-theme';
 
 type HomeCashFlowCardProps = {
   timelineLabel: string;
-  minHeight: number;
   primaryCurrency: string;
   totalExpenseMinor: number;
   totalIncomeMinor: number;
@@ -33,7 +32,6 @@ type HomeCashFlowCardProps = {
  */
 export function HomeCashFlowCard({
   timelineLabel,
-  minHeight,
   primaryCurrency,
   totalExpenseMinor,
   totalIncomeMinor,
@@ -75,7 +73,7 @@ export function HomeCashFlowCard({
         }
       />
 
-      <Card style={[styles.snapshotGraphCard, { minHeight }]}>
+      <Card style={styles.snapshotGraphCard}>
         <View style={styles.snapshotTopRow}>
           <View style={styles.snapshotPeriodCol}>
             <ThemedText type="smallBold">{timelineLabel}</ThemedText>

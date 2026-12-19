@@ -12,7 +12,9 @@ export type AppIconName =
   | 'bank'
   | 'cash'
   | 'wallet'
+  | 'card'
   | 'expense'
+  | 'income'
   | 'transfer'
   | 'adjustment'
   | 'add'
@@ -25,6 +27,7 @@ export type AppIconName =
   | 'filter'
   | 'calendar'
   | 'lock'
+  | 'fingerprint'
   | 'settings'
   | 'chevron-left'
   | 'chevron-right'
@@ -44,7 +47,9 @@ const ICON_MAP = {
   bank: { ios: 'building.columns', android: 'account_balance', web: 'account_balance', glyph: 'B' },
   cash: { ios: 'banknote', android: 'payments', web: 'payments', glyph: '¤' },
   wallet: { ios: 'wallet.bifold', android: 'account_balance_wallet', web: 'account_balance_wallet', glyph: 'W' },
+  card: { ios: 'creditcard', android: 'credit_card', web: 'credit_card', glyph: '▭' },
   expense: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east', glyph: '↗' },
+  income: { ios: 'arrow.down.left', android: 'south_west', web: 'south_west', glyph: '↙' },
   transfer: { ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz', glyph: '⇄' },
   adjustment: { ios: 'slider.horizontal.3', android: 'tune', web: 'tune', glyph: '≈' },
   add: { ios: 'plus', android: 'add', web: 'add', glyph: '+' },
@@ -57,6 +62,7 @@ const ICON_MAP = {
   filter: { ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list', glyph: '=' },
   calendar: { ios: 'calendar', android: 'event', web: 'event', glyph: 'C' },
   lock: { ios: 'lock', android: 'lock', web: 'lock', glyph: 'L' },
+  fingerprint: { ios: 'touchid', android: 'fingerprint', web: 'fingerprint', glyph: '◎' },
   settings: { ios: 'gearshape', android: 'settings', web: 'settings', glyph: 'S' },
   'chevron-left': { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left', glyph: '‹' },
   'chevron-right': { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right', glyph: '›' },

@@ -128,52 +128,45 @@ export function AppHeader() {
             </View>
 
             <View style={styles.headerActions}>
-              <View
-                style={[
-                  styles.headerButtonGroup,
-                  { borderColor: theme.border },
+              <Pressable
+                onPress={() => setNotificationsVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  notificationItems.length > 0
+                    ? `Notifications, ${notificationItems.length} item${notificationItems.length === 1 ? '' : 's'}`
+                    : 'Notifications'
+                }
+                accessibilityHint="Opens the in-app notification centre"
+                style={({ pressed }) => [
+                  styles.iconButton,
+                  pressed && { backgroundColor: theme.backgroundElement },
                 ]}>
-                <Pressable
-                  onPress={() => setNotificationsVisible(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    notificationItems.length > 0
-                      ? `Notifications, ${notificationItems.length} item${notificationItems.length === 1 ? '' : 's'}`
-                      : 'Notifications'
-                  }
-                  accessibilityHint="Opens the in-app notification centre"
-                  style={({ pressed }) => [
-                    styles.groupButton,
-                    { borderRightWidth: 1, borderRightColor: theme.border },
-                    pressed && { backgroundColor: theme.backgroundElement },
-                  ]}>
-                  <AppIcon name="bell" size={18} colorKey="primary" />
-                  {notificationItems.length > 0 && (
-                    <View style={[styles.badgeCount, { backgroundColor: theme.primary }]}>
-                      <ThemedText type="label" themeColor="primaryForeground" style={styles.badgeCountText}>
-                        {notificationItems.length > 9 ? '9+' : notificationItems.length}
-                      </ThemedText>
-                    </View>
-                  )}
-                </Pressable>
+                <AppIcon name="bell" size={19} colorKey="primary" />
+                {notificationItems.length > 0 && (
+                  <View style={[styles.badgeCount, { backgroundColor: theme.primary }]}>
+                    <ThemedText type="label" themeColor="primaryForeground" style={styles.badgeCountText}>
+                      {notificationItems.length > 9 ? '9+' : notificationItems.length}
+                    </ThemedText>
+                  </View>
+                )}
+              </Pressable>
 
-                <Pressable
-                  onPress={togglePrivacy}
-                  accessibilityRole="button"
-                  accessibilityLabel={isPrivacyEnabled ? 'Show amounts' : 'Hide amounts'}
-                  accessibilityHint="Toggles masking for balances and transaction amounts"
-                  accessibilityState={{ selected: isPrivacyEnabled }}
-                  style={({ pressed }) => [
-                    styles.groupButton,
-                    pressed && { backgroundColor: theme.backgroundElement },
-                  ]}>
-                  <AppIcon
-                    name={isPrivacyEnabled ? 'eye-off' : 'eye'}
-                    size={18}
-                    colorKey="primary"
-                  />
-                </Pressable>
-              </View>
+              <Pressable
+                onPress={togglePrivacy}
+                accessibilityRole="button"
+                accessibilityLabel={isPrivacyEnabled ? 'Show amounts' : 'Hide amounts'}
+                accessibilityHint="Toggles masking for balances and transaction amounts"
+                accessibilityState={{ selected: isPrivacyEnabled }}
+                style={({ pressed }) => [
+                  styles.iconButton,
+                  pressed && { backgroundColor: theme.backgroundElement },
+                ]}>
+                <AppIcon
+                  name={isPrivacyEnabled ? 'eye-off' : 'eye'}
+                  size={19}
+                  colorKey="primary"
+                />
+              </Pressable>
 
               <Pressable
                 onPress={() => appRouter.push('/settings')}
@@ -182,8 +175,8 @@ export function AppHeader() {
                 accessibilityLabel="Settings"
                 accessibilityHint="Opens app preferences, currency, and security settings"
                 style={({ pressed }) => [
-                  styles.settingsButton,
-                  pressed && styles.pressed,
+                  styles.iconButton,
+                  pressed && { backgroundColor: theme.backgroundElement },
                 ]}>
                 <View pointerEvents="none">
                   <AppIcon name="settings" size={20} colorKey="primary" />
@@ -242,41 +235,27 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: Spacing.one,
     flexShrink: 0,
   },
-  headerButtonGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: Radii.small,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  groupButton: {
-    minWidth: 40,
-    minHeight: 38,
-    paddingHorizontal: Spacing.two + 2,
-    flexDirection: 'row',
-    gap: Spacing.one,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  settingsButton: {
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: Radii.small,
+  iconButton: {
+    minWidth: 42,
+    minHeight: 42,
+    paddingHorizontal: Spacing.one + 2,
+    borderRadius: Radii.pill,
     backgroundColor: 'transparent',
+    flexDirection: 'row',
+    gap: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeCount: {
     minWidth: 18,
     height: 18,
-    borderRadius: 4,
+    borderRadius: Radii.pill,
     paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeCountText: { fontSize: 11, lineHeight: 14 },
-  pressed: { opacity: 0.72 },
 });

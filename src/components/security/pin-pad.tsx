@@ -12,13 +12,29 @@ type PinPadProps = {
   disabled?: boolean;
   onChange: (next: string) => void;
   onComplete?: (pin: string) => void;
+  /** Optional left utility action on the bottom row (e.g., fingerprint unlock). */
+  onBiometricPress?: () => void;
+  biometricDisabled?: boolean;
 };
 
-const KEY_ROWS: readonly (readonly ('1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '0' | 'clear' | 'backspace')[])[] = [
+const KEY_ROWS: readonly (readonly (
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '0'
+  | 'left'
+  | 'backspace'
+)[])[] = [
   ['1', '2', '3'],
   ['4', '5', '6'],
   ['7', '8', '9'],
-  ['clear', '0', 'backspace'],
+  ['left', '0', 'backspace'],
 ];
 
 export function PinPad({
@@ -27,6 +43,8 @@ export function PinPad({
   disabled = false,
   onChange,
   onComplete,
+  onBiometricPress,
+  biometricDisabled = false,
 }: PinPadProps) {
   const theme = useTheme();
 
@@ -54,7 +72,7 @@ export function PinPad({
       <View
         style={styles.dotsRow}
         accessible
-        accessibilityLabel={`${value.length} of ${length} digits entered`}>
+        accessibilityLabel={`${value.length} digits entered`}>
         {Array.from({ length }, (_, index) => {
           const filled = index < value.length;
           return (
@@ -76,7 +94,26 @@ export function PinPad({
         {KEY_ROWS.map((row, rowIndex) => (
           <View key={rowIndex} style={styles.keyRow}>
             {row.map((key) => {
-              if (key === 'clear') {
+              if (key === 'left') {
+                if (onBiometricPress) {
+                  return (
+                    <Pressable
+                      key={key}
+                      onPress={onBiometricPress}
+                      disabled={disabled || biometricDisabled}
+                      accessibilityRole="button"
+                      accessibilityLabel="Unlock with fingerprint"
+                      style={({ pressed }) => [
+                        styles.keyButton,
+                        styles.utilityKey,
+                        pressed && { backgroundColor: theme.backgroundElement },
+                        (disabled || biometricDisabled) && styles.disabled,
+                      ]}>
+                      <AppIcon name="fingerprint" size={26} colorKey="primary" />
+                    </Pressable>
+                  );
+                }
+
                 const clearDisabled = disabled || value.length === 0;
                 return (
                   <Pressable
@@ -104,6 +141,7 @@ export function PinPad({
                   <Pressable
                     key={key}
                     onPress={handleBackspace}
+                    onLongPress={handleClear}
                     disabled={backDisabled}
                     accessibilityRole="button"
                     accessibilityLabel="Delete digit"
@@ -113,7 +151,7 @@ export function PinPad({
                       pressed && !backDisabled && styles.pressed,
                       backDisabled && styles.disabled,
                     ]}>
-                    <AppIcon name="backspace" size={20} colorKey="textSecondary" />
+                    <AppIcon name="backspace" size={22} colorKey="textSecondary" />
                   </Pressable>
                 );
               }
@@ -129,11 +167,13 @@ export function PinPad({
                     styles.keyButton,
                     {
                       backgroundColor: pressed ? theme.backgroundSelected : theme.surface,
-                      borderColor: theme.border,
+                      borderColor: pressed ? theme.primary : theme.border,
                     },
                     disabled && styles.disabled,
                   ]}>
-                  <ThemedText type="heading">{key}</ThemedText>
+                  <ThemedText type="subtitle" style={styles.digitText}>
+                    {key}
+                  </ThemedText>
                 </Pressable>
               );
             })}
@@ -146,6 +186,7 @@ export function PinPad({
 
 const styles = StyleSheet.create({
   container: {
+    width: '100%',
     alignItems: 'center',
     gap: Spacing.four,
   },
@@ -164,28 +205,35 @@ const styles = StyleSheet.create({
   },
   keypad: {
     width: '100%',
-    maxWidth: 280,
-    gap: Spacing.two,
+    maxWidth: 296,
+    gap: Spacing.two + 4,
   },
   keyRow: {
+    width: '100%',
     flexDirection: 'row',
-    gap: Spacing.two,
+    gap: Spacing.two + 4,
   },
   keyButton: {
     flex: 1,
-    minHeight: 56,
-    borderRadius: Radii.medium,
+    height: 62,
+    borderRadius: Radii.large,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   utilityKey: {
     borderWidth: 0,
+    backgroundColor: 'transparent',
+  },
+  digitText: {
+    fontSize: 24,
+    lineHeight: 28,
+    fontVariant: ['tabular-nums'],
   },
   pressed: {
-    opacity: 0.7,
+    opacity: 0.65,
   },
   disabled: {
-    opacity: 0.45,
+    opacity: 0.4,
   },
 });

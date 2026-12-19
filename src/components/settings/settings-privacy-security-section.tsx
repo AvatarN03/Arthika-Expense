@@ -8,7 +8,7 @@ import {
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
 import { SectionHeader } from '@/components/ui/section-header';
-import { SelectableChip } from '@/components/ui/selectable-chip';
+import { SelectDropdown } from '@/components/ui/select-dropdown';
 import {
   AUTO_LOCK_LABELS,
   AUTO_LOCK_POLICIES,
@@ -17,6 +17,7 @@ import {
 import { useTheme } from '@/hooks/use-theme';
 
 type SettingsPrivacySecuritySectionProps = {
+  part?: 'privacy' | 'security' | 'all';
   isPrivacyEnabled: boolean;
   privacyError: string | null;
   onTogglePrivacy: (nextValue: boolean) => void;
@@ -32,13 +33,13 @@ type SettingsPrivacySecuritySectionProps = {
   onOpenPinFlow: (mode: PinFlowMode) => void;
   onToggleBiometrics: (nextValue: boolean) => void;
   onSelectAutoLock: (policy: AutoLockPolicy) => void;
-  onLockNow: () => void;
 };
 
 /**
  * Privacy mode and device security (PIN, biometrics, auto-lock) sections for Settings.
  */
 export function SettingsPrivacySecuritySection({
+  part = 'all',
   isPrivacyEnabled,
   privacyError,
   onTogglePrivacy,
@@ -54,12 +55,15 @@ export function SettingsPrivacySecuritySection({
   onOpenPinFlow,
   onToggleBiometrics,
   onSelectAutoLock,
-  onLockNow,
 }: SettingsPrivacySecuritySectionProps) {
   const theme = useTheme();
 
+  const showPrivacy = part === 'all' || part === 'privacy';
+  const showSecurity = part === 'all' || part === 'security';
+
   return (
     <>
+      {showPrivacy && (
       <View style={settingsSharedStyles.section}>
         <SectionHeader title="Privacy" />
         <Card style={settingsSharedStyles.group}>
@@ -86,17 +90,11 @@ export function SettingsPrivacySecuritySection({
               {privacyError}
             </ThemedText>
           )}
-          <ThemedText
-            type="small"
-            themeColor="textSecondary"
-            style={settingsSharedStyles.caveatText}>
-            Privacy mode hides amounts on screen (not encryption). Reminder
-            notifications also hide amounts whenever Privacy mode or App lock is
-            enabled.
-          </ThemedText>
         </Card>
       </View>
+      )}
 
+      {showSecurity && (
       <View style={settingsSharedStyles.section}>
         <SectionHeader title="Security" />
         <Card style={settingsSharedStyles.group}>
@@ -155,24 +153,23 @@ export function SettingsPrivacySecuritySection({
           />
           <View
             style={[settingsSharedStyles.prefBlock, { borderTopColor: theme.border }]}>
-            <ThemedText type="smallBold">Auto-lock</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {hasPin
-                ? `Locks ${AUTO_LOCK_LABELS[autoLockPolicy].toLowerCase()} when backgrounded`
-                : 'Enable app lock to choose a timeout'}
-            </ThemedText>
-            <View style={settingsSharedStyles.chipRow}>
-              {AUTO_LOCK_POLICIES.map((policy) => (
-                <SelectableChip
-                  key={policy}
-                  label={AUTO_LOCK_LABELS[policy]}
-                  selected={hasPin && autoLockPolicy === policy}
-                  disabled={!isAppLockSupported || !hasPin || isUpdatingAutoLock}
-                  accessibilityRole="radio"
-                  onPress={() => onSelectAutoLock(policy)}
-                />
-              ))}
-            </View>
+            <SelectDropdown
+              label="Auto-lock"
+              valueLabel={AUTO_LOCK_LABELS[autoLockPolicy]}
+              placeholder="Select timeout"
+              selectedValue={autoLockPolicy}
+              disabled={!isAppLockSupported || !hasPin || isUpdatingAutoLock}
+              options={AUTO_LOCK_POLICIES.map((policy) => ({
+                value: policy,
+                label: AUTO_LOCK_LABELS[policy],
+              }))}
+              onSelect={(value) => onSelectAutoLock(value as AutoLockPolicy)}
+            />
+            {!hasPin && (
+              <ThemedText type="label" themeColor="textSecondary">
+                Enable app lock to choose a timeout.
+              </ThemedText>
+            )}
           </View>
           <SettingRow
             title="Change PIN"
@@ -181,14 +178,6 @@ export function SettingsPrivacySecuritySection({
             disabled={!isAppLockSupported || !hasPin}
             onPress={() => onOpenPinFlow('change')}
           />
-          {hasPin && (
-            <SettingRow
-              title="Lock now"
-              subtitle="Require PIN or biometrics immediately"
-              separated
-              onPress={onLockNow}
-            />
-          )}
           {securityFeedback && (
             <ThemedText
               type="small"
@@ -200,6 +189,7 @@ export function SettingsPrivacySecuritySection({
           )}
         </Card>
       </View>
+      )}
     </>
   );
 }

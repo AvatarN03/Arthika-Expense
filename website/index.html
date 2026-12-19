@@ -10,6 +10,8 @@
     <link rel="preload" href="./assets/fonts/manrope-variable.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="preload" href="./assets/fonts/instrument-serif-italic.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="stylesheet" href="./src/styles.css" />
+    <script defer src="./assets/vendor/gsap.min.js"></script>
+    <script defer src="./assets/vendor/ScrollTrigger.min.js"></script>
     <script type="module" src="./src/main.js"></script>
   </head>
   <body>
@@ -20,12 +22,14 @@
         <nav aria-label="Main navigation">
           <a class="nav-link" href="#the-idea">The idea</a>
           <a class="nav-link" href="#a-closer-look">A closer look</a>
+          <a class="nav-link" href="#app-preview">Preview</a>
           <a class="nav-cta" href="#download">Release status</a>
           <details class="nav-menu">
             <summary>Menu</summary>
             <div class="nav-menu-panel">
               <a href="#the-idea">The idea</a>
               <a href="#a-closer-look">A closer look</a>
+              <a href="#app-preview">Preview</a>
               <a href="#download">Release status</a>
             </div>
           </details>
@@ -52,7 +56,7 @@
             <div class="source-row"><span><i class="source-icon cash" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="11" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M6.5 10h.01" /><path d="M17.5 14h.01" /></svg></i>Everyday cash</span><strong data-amount="3200">₹3,200</strong></div>
             <div class="preview-bottom"><span>Two sources. One picture.</span><button class="privacy-toggle" type="button" aria-pressed="false" aria-label="Hide sample balances">Hide balances</button></div>
           </div>
-          <div class="commitment-preview"><span class="calendar-icon" aria-hidden="true"><span class="calendar-day" id="commitment-day">28</span><span class="calendar-month" id="commitment-month">NOV</span></span><div><span class="preview-label">A little heads-up</span><strong>Laptop EMI</strong><span>Upcoming commitment · Sample</span></div><strong>₹4,000</strong></div>
+          <div class="commitment-preview"><span class="calendar-icon" aria-hidden="true"><span class="calendar-day" id="commitment-day">28</span><span class="calendar-month" id="commitment-month">NOV</span></span><div><span class="preview-label">A little heads-up</span><strong>Laptop EMI</strong><span>Upcoming commitment · Sample</span></div><strong data-amount="4000">₹4,000</strong></div>
           <div class="visual-footer"><img class="visual-symbol" src="./assets/brand/symbol.svg" width="100" height="100" alt="" /><p>A place for every rupee.<br /><strong>A little less on your mind.</strong></p><span class="handwritten" aria-hidden="true">that's the idea.</span></div>
         </div>
       </section>
@@ -71,8 +75,131 @@
       </section>
       <section class="closer-section wrap" id="a-closer-look" aria-labelledby="closer-title">
         <div class="closer-copy"><p class="eyebrow">A PAGE FROM EVERYDAY LIFE</p><h2 id="closer-title">The coffee. The cash.<br /><em>The end of the month.</em></h2><p>A few familiar moments, and how they could look in ARTHIKA. Choose one to see the idea in practice.</p><div class="scenario-controls" role="group" aria-label="Choose an example"><button type="button" data-scenario="expense" aria-pressed="true">An expense</button><button type="button" data-scenario="transfer" aria-pressed="false">A transfer</button><button type="button" data-scenario="commitment" aria-pressed="false">A commitment</button></div><p class="demo-note">Illustrative sample data. Nothing here is saved.</p></div>
-        <div class="scenario-card" aria-live="polite" aria-atomic="true"><span class="sample-label">ILLUSTRATIVE EXAMPLE</span><div class="scenario-symbol" id="scenario-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8 12h8" /></svg></div><h3 id="scenario-title">Coffee on the way.</h3><p id="scenario-description">You spend ₹180 from everyday cash. Your cash balance goes down, and the expense has a place in your history.</p><div class="scenario-detail"><span id="scenario-detail-label">Everyday cash</span><strong id="scenario-detail-value">₹3,200 → ₹3,020</strong></div><p class="scenario-footnote" id="scenario-footnote">Spending is recorded once, against the right source.</p></div>
+        <div class="scenario-card" aria-live="polite" aria-atomic="true"><div class="scenario-card-top"><span class="sample-label">ILLUSTRATIVE EXAMPLE</span><span class="scenario-delta" id="scenario-delta">Cash −₹180</span></div><div class="scenario-symbol" id="scenario-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8 12h8" /></svg></div><h3 id="scenario-title">Coffee on the way.</h3><p id="scenario-description">You spend ₹180 from everyday cash. Your cash balance goes down, and the expense has a place in your history.</p><div class="scenario-detail"><span id="scenario-detail-label">Everyday cash</span><strong id="scenario-detail-value">₹3,200 → ₹3,020</strong></div><p class="scenario-footnote" id="scenario-footnote">Spending is recorded once, against the right source.</p></div>
       </section>
+      <section class="showcase-section wrap" id="app-preview" aria-labelledby="showcase-title">
+        <div class="showcase-header">
+          <div>
+            <p class="eyebrow"><span class="small-line" aria-hidden="true"></span> INSIDE THE APP</p>
+            <h2 id="showcase-title">Four calm screens.<br /><em>One quiet picture.</em></h2>
+          </div>
+          <div class="showcase-aside">
+            <p>Scroll through each screen below to watch the app step into focus—highlighting the details that keep your money clear.</p>
+            <span class="showcase-note">Captured from the app · Sample data</span>
+          </div>
+        </div>
+
+        <div class="story-showcase" id="story-showcase">
+          <div class="story-steps">
+            <article class="story-step is-active" data-step="0" data-screen="home">
+              <div class="story-step-meta">
+                <span class="story-num">01 / 04</span>
+                <span class="story-focus-tag">Focus · Balance &amp; safe to spend</span>
+              </div>
+              <h3>Your whole picture,<br /><em>at a glance.</em></h3>
+              <p class="story-step-lead">Open ARTHIKA and immediately know what you have, what is committed, and what is genuinely free to spend.</p>
+              <ul class="story-points">
+                <li><strong>Total balance</strong> across every account, wallet, and cash pocket.</li>
+                <li><strong>Safe to spend (30d)</strong> automatically accounts for upcoming EMIs.</li>
+                <li><strong>Cash flow bars</strong> show recent income and spending at a glance.</li>
+              </ul>
+              <img class="story-mobile-shot" src="./assets/screenshots/home.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA Home screen showing total balance, safe to spend, and cash flow chart" />
+            </article>
+
+            <article class="story-step" data-step="1" data-screen="sources">
+              <div class="story-step-meta">
+                <span class="story-num">02 / 04</span>
+                <span class="story-focus-tag">Focus · Allocation by source</span>
+              </div>
+              <h3>Every rupee has<br /><em>its own pocket.</em></h3>
+              <p class="story-step-lead">Bank accounts, everyday cash, and reserve wallets live side by side—so nothing gets lost in a single number.</p>
+              <ul class="story-points">
+                <li><strong>Allocation chart</strong> breaks down Bank, Wallet, and Cash percentages.</li>
+                <li><strong>Manual balances</strong> stay accurate without needing live bank logins.</li>
+                <li><strong>One-tap transfer</strong> moves money between sources without counting as spending.</li>
+              </ul>
+              <img class="story-mobile-shot" src="./assets/screenshots/sources.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA Sources screen showing allocation chart and bank, cash, and wallet balances" />
+            </article>
+
+            <article class="story-step" data-step="2" data-screen="activity">
+              <div class="story-step-meta">
+                <span class="story-num">03 / 04</span>
+                <span class="story-focus-tag">Focus · Filters &amp; daily timeline</span>
+              </div>
+              <h3>Find any expense<br /><em>in seconds.</em></h3>
+              <p class="story-step-lead">A clean, searchable history grouped by day—so asking “where did it go?” always has a clear answer.</p>
+              <ul class="story-points">
+                <li><strong>Instant search</strong> across notes, categories, methods, and sources.</li>
+                <li><strong>Type &amp; category chips</strong> narrow down expenses, income, or transfers.</li>
+                <li><strong>Grouped by day</strong> so Today and Yesterday stay easy to scan.</li>
+              </ul>
+              <img class="story-mobile-shot" src="./assets/screenshots/activity.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA Activity screen showing search, filters, and daily expense timeline" />
+            </article>
+
+            <article class="story-step" data-step="3" data-screen="emis">
+              <div class="story-step-meta">
+                <span class="story-num">04 / 04</span>
+                <span class="story-focus-tag">Focus · Upcoming commitments</span>
+              </div>
+              <h3>Never get surprised<br /><em>by a due date.</em></h3>
+              <p class="story-step-lead">See recurring EMIs and instalments coming up in the next 30 days, and record them only when you pay.</p>
+              <ul class="story-points">
+                <li><strong>30-day summary</strong> keeps upcoming commitments visible before you spend.</li>
+                <li><strong>One-tap “Mark paid”</strong> logs the payment straight against its source.</li>
+                <li><strong>Flexible schedules</strong> to edit, pause, or complete any instalment.</li>
+              </ul>
+              <img class="story-mobile-shot" src="./assets/screenshots/emis.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA EMIs screen showing upcoming Laptop EMI and monthly schedule" />
+            </article>
+          </div>
+
+          <div class="story-stage">
+            <div class="story-rail" aria-label="Jump to app screen">
+              <span class="story-rail-track" aria-hidden="true"><span class="story-rail-fill" id="story-rail-fill"></span></span>
+              <button type="button" class="story-dot is-active" data-jump-step="0" aria-label="Show Home screen">01</button>
+              <button type="button" class="story-dot" data-jump-step="1" aria-label="Show Sources screen">02</button>
+              <button type="button" class="story-dot" data-jump-step="2" aria-label="Show Activity screen">03</button>
+              <button type="button" class="story-dot" data-jump-step="3" aria-label="Show EMIs screen">04</button>
+            </div>
+
+            <div class="story-phone-wrap">
+              <div class="story-glow" aria-hidden="true"></div>
+              <div class="story-callout" id="story-callout" aria-live="polite">
+                <span class="story-callout-dot" aria-hidden="true"></span>
+                <span id="story-callout-text">Safe to spend · ₹44,130</span>
+              </div>
+              <button class="story-phone-trigger" type="button" id="story-phone-trigger" aria-label="Inspect current app screen in larger view">
+                <div class="story-phone">
+                  <div class="story-screen-stack">
+                    <div class="story-zoom-layer" id="story-zoom-layer">
+                      <img class="story-shot is-active" data-shot="0" src="./assets/screenshots/home.png" width="390" height="844" alt="ARTHIKA Home screen" />
+                      <img class="story-shot" data-shot="1" src="./assets/screenshots/sources.png" width="390" height="844" alt="ARTHIKA Sources screen" />
+                      <img class="story-shot" data-shot="2" src="./assets/screenshots/activity.png" width="390" height="844" alt="ARTHIKA Activity screen" />
+                      <img class="story-shot" data-shot="3" src="./assets/screenshots/emis.png" width="390" height="844" alt="ARTHIKA EMIs screen" />
+                      <div class="story-focus-ring" id="story-focus-ring" aria-hidden="true"></div>
+                    </div>
+                  </div>
+                </div>
+              </button>
+              <div class="story-phone-caption" aria-live="polite">
+                <strong id="story-caption-title">Home</strong>
+                <span id="story-caption-hint">Tap to inspect · Scroll to advance</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <dialog class="screen-lightbox" id="screen-lightbox" aria-labelledby="lightbox-title">
+        <div class="lightbox-inner">
+          <button class="lightbox-close" type="button" id="lightbox-close" aria-label="Close preview">×</button>
+          <div class="lightbox-media" id="lightbox-media"></div>
+          <div class="lightbox-copy">
+            <span class="sample-label" id="lightbox-index">SCREEN 01</span>
+            <h3 id="lightbox-title">Home</h3>
+            <p id="lightbox-description"></p>
+            <span class="lightbox-note" id="lightbox-note">Prototype preview · Sample data</span>
+          </div>
+        </div>
+      </dialog>
     </main>
     <footer class="site-footer">
       <div class="footer-top wrap">

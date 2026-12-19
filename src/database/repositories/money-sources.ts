@@ -1,6 +1,6 @@
 import type { DatabaseClient, DatabaseSession } from '../client';
 
-export type MoneySourceType = 'bank' | 'cash' | 'wallet';
+export type MoneySourceType = 'bank' | 'cash' | 'wallet' | 'card';
 
 export type MoneySource = {
   id: string;
@@ -47,8 +47,8 @@ function normalizeDetails(input: SourceDetails): SourceDetails {
   if (typeof input.name !== 'string' || !input.name.trim() || input.name.includes('\0')) {
     throw new Error('A source name is required and cannot contain null characters.');
   }
-  if (!['bank', 'cash', 'wallet'].includes(input.type)) {
-    throw new Error('Source type must be bank, cash, or wallet.');
+  if (!['bank', 'cash', 'wallet', 'card'].includes(input.type)) {
+    throw new Error('Source type must be bank, cash, wallet, or card.');
   }
   return { name: input.name.trim(), type: input.type };
 }

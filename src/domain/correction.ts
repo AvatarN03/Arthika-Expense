@@ -11,7 +11,7 @@
 
 export type VoidableTransaction = {
   id: string;
-  type: 'expense' | 'transfer' | 'adjustment';
+  type: 'expense' | 'income' | 'transfer' | 'adjustment';
   direction: 'debit' | 'credit';
   amountMinor: number;
   isVoided: boolean;

@@ -1,7 +1,10 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Animated,
+  BackHandler,
+  Easing,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,10 +17,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PinSetupModal, type PinFlowMode } from '@/components/security/pin-setup-modal';
 import { AboutLimitationsModal } from '@/components/settings/about-limitations-modal';
 import { RestoreConfirmationModal } from '@/components/settings/restore-confirmation-modal';
+import { SettingRow } from '@/components/settings/setting-row';
 import {
   SettingsAppearanceSection,
   SettingsDataSection,
 } from '@/components/settings/settings-data-appearance-section';
+import { SettingsBudgetSection } from '@/components/settings/settings-budget-section';
 import {
   SettingsAboutSection,
   SettingsExpensesSection,
@@ -26,13 +31,17 @@ import { SettingsNotificationsSection } from '@/components/settings/settings-not
 import { SettingsPrivacySecuritySection } from '@/components/settings/settings-privacy-security-section';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { AppIcon } from '@/components/ui/app-icon';
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
+import { Card } from '@/components/ui/card';
+import { useToast } from '@/components/ui/toast';
 import { Spacing } from '@/constants/theme';
 import { useAppLock } from '@/contexts/app-lock-context';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { createBackupRepository } from '@/database/repositories/backup';
+import { createBudgetPreferencesRepository } from '@/database/repositories/budget-preferences';
 import {
   createCategoryPreferencesRepository,
   DEFAULT_EXPENSE_CATEGORIES,
@@ -54,7 +63,9 @@ import {
 } from '@/database/repositories/reminder-preferences';
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import type { AutoLockPolicy } from '@/domain/app-lock';
+import { parseMajorToMinor } from '@/lib/money';
 import { backupExportService } from '@/services/backup-export';
+import { exportTransactionsCsv } from '@/services/csv-export';
 import {
   backupImportService,
   type BackupImportSelection,
@@ -65,8 +76,76 @@ import {
 } from '@/services/notifications';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
+type SettingsSubpage =
+  | 'privacy-security'
+  | 'notifications'
+  | 'data'
+  | 'appearance'
+  | 'budget-expenses'
+  | 'about';
+
+const SUBPAGE_META: Record<SettingsSubpage, { title: string; subtitle: string }> = {
+  'privacy-security': {
+    title: 'Privacy & Security',
+    subtitle: 'Amount masking, app lock PIN, biometrics, and auto-lock.',
+  },
+  notifications: {
+    title: 'Notifications',
+    subtitle: 'Payment reminders, alerts, and notification testing.',
+  },
+  data: {
+    title: 'Data',
+    subtitle: 'Back up, export CSV, or restore local data.',
+  },
+  appearance: {
+    title: 'Appearance',
+    subtitle: 'Theme, default currency, and Home timeline.',
+  },
+  'budget-expenses': {
+    title: 'Budget & Expenses',
+    subtitle: 'Monthly spending limit, categories, and payment methods.',
+  },
+  about: {
+    title: 'About',
+    subtitle: 'Version info and local-only storage details.',
+  },
+};
+
 export default function SettingsScreen() {
   const client = useDatabase();
+  const { showToast } = useToast();
+  const reducedMotion = useReducedMotion();
+  const [activeSubpage, setActiveSubpage] = useState<SettingsSubpage | null>(null);
+  const [transitionAnim] = useState(() => new Animated.Value(1));
+
+  const navigateToSubpage = useCallback(
+    (next: SettingsSubpage | null) => {
+      setActiveSubpage(next);
+      if (reducedMotion) {
+        transitionAnim.setValue(1);
+        return;
+      }
+      transitionAnim.setValue(0);
+      Animated.timing(transitionAnim, {
+        toValue: 1,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    },
+    [reducedMotion, transitionAnim],
+  );
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeSubpage !== null) {
+        navigateToSubpage(null);
+        return true;
+      }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [activeSubpage, navigateToSubpage]);
   const preferencesRepository = useMemo(
     () => createReminderPreferencesRepository(client),
     [client],
@@ -80,6 +159,7 @@ export default function SettingsScreen() {
     [client],
   );
   const backupRepository = useMemo(() => createBackupRepository(client), [client]);
+  const budgetRepository = useMemo(() => createBudgetPreferencesRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(
@@ -113,7 +193,6 @@ export default function SettingsScreen() {
     disablePin,
     setBiometricsEnabled,
     setAutoLockPolicy,
-    lockNow,
     refreshBiometricStatus,
   } = useAppLock();
 
@@ -131,6 +210,9 @@ export default function SettingsScreen() {
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [monthlyBudgetMinor, setMonthlyBudgetMinor] = useState<number | null>(null);
+  const [budgetInput, setBudgetInput] = useState('');
+  const [isSavingBudget, setIsSavingBudget] = useState(false);
   const [paymentMethods, setPaymentMethods] = useState<string[]>([
     ...DEFAULT_PAYMENT_METHODS,
   ]);
@@ -150,6 +232,7 @@ export default function SettingsScreen() {
   );
   const [isTestingNotification, setIsTestingNotification] = useState(false);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isExportingCsv, setIsExportingCsv] = useState(false);
   const [isPickingBackup, setIsPickingBackup] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<
@@ -169,14 +252,17 @@ export default function SettingsScreen() {
         preferencesRepository.get(),
         categoryRepository.listAll(),
         paymentMethodRepository.listAll(),
+        budgetRepository.getMonthlyLimitMinor(),
         refreshBiometricStatus().catch(() => {}),
       ])
-        .then(([status, prefs, loadedCategories, loadedMethods]) => {
+        .then(([status, prefs, loadedCategories, loadedMethods, loadedBudget]) => {
           if (!active) return;
           setNotificationStatus(status);
           setReminderPrefs(prefs);
           setCategories(loadedCategories);
           setPaymentMethods(loadedMethods);
+          setMonthlyBudgetMinor(loadedBudget);
+          setBudgetInput(loadedBudget !== null ? (loadedBudget / 100).toString() : '');
           setPrefsError(null);
         })
         .catch((cause: unknown) => {
@@ -194,6 +280,7 @@ export default function SettingsScreen() {
       preferencesRepository,
       categoryRepository,
       paymentMethodRepository,
+      budgetRepository,
       refreshBiometricStatus,
     ]),
   );
@@ -231,11 +318,13 @@ export default function SettingsScreen() {
     setSecurityFeedback(null);
     try {
       await setAutoLockPolicy(policy);
+      showToast('Auto-lock updated.', 'positive');
     } catch (cause) {
-      setSecurityFeedback(
+      showToast(
         cause instanceof Error
           ? cause.message
           : 'Unable to save auto-lock timeout.',
+        'destructive',
       );
     } finally {
       setIsUpdatingAutoLock(false);
@@ -266,15 +355,30 @@ export default function SettingsScreen() {
     if (isSavingPrefs) return;
     setIsSavingPrefs(true);
     setPrefsError(null);
+    setNotificationFeedback(null);
     try {
+      const enablingAlert =
+        patch.emiRemindersEnabled === true || patch.shortfallAlertsEnabled === true;
+      if (enablingAlert) {
+        const status = await notificationService.requestPermissions().catch(() => 'unsupported' as const);
+        setNotificationStatus(status);
+        if (status === 'denied') {
+          setNotificationFeedback(
+            'Notification permission is denied. Enable it in device settings to receive alerts.',
+          );
+        }
+      }
+
       const saved = await preferencesRepository.save(patch);
       setReminderPrefs(saved);
+      showToast('Notification settings saved.', 'positive');
 
       const shouldSync =
         patch.emiRemindersEnabled !== undefined ||
         patch.emiLeadDays !== undefined ||
         patch.shortfallAlertsEnabled !== undefined ||
-        patch.reminderHour !== undefined;
+        patch.reminderHour !== undefined ||
+        patch.reminderMinute !== undefined;
 
       if (shouldSync) {
         await syncRemindersWithPrivacy(saved, isPrivacyEnabled || hasPin);
@@ -288,15 +392,6 @@ export default function SettingsScreen() {
     } finally {
       setIsSavingPrefs(false);
     }
-  }
-
-  function handleToggleLeadDay(day: number) {
-    if (!reminderPrefs.emiRemindersEnabled || isSavingPrefs) return;
-    const exists = reminderPrefs.emiLeadDays.includes(day);
-    const nextLeadDays = exists
-      ? reminderPrefs.emiLeadDays.filter((item) => item !== day)
-      : [...reminderPrefs.emiLeadDays, day];
-    void updateReminderPreferences({ emiLeadDays: nextLeadDays });
   }
 
   async function handleTestNotification() {
@@ -324,11 +419,13 @@ export default function SettingsScreen() {
     setAppearanceError(null);
     try {
       await setThemePreference(nextTheme);
+      showToast(`Theme set to ${nextTheme}.`, 'positive');
     } catch (cause: unknown) {
-      setAppearanceError(
+      showToast(
         cause instanceof Error
           ? cause.message
           : 'Unable to update theme preference.',
+        'destructive',
       );
     } finally {
       setIsUpdatingTheme(false);
@@ -341,11 +438,13 @@ export default function SettingsScreen() {
     setAppearanceError(null);
     try {
       await setDefaultCurrency(nextCurrency);
+      showToast(`Default currency set to ${nextCurrency}.`, 'positive');
     } catch (cause: unknown) {
-      setAppearanceError(
+      showToast(
         cause instanceof Error
           ? cause.message
           : 'Unable to update default currency.',
+        'destructive',
       );
     } finally {
       setIsUpdatingCurrency(false);
@@ -358,11 +457,13 @@ export default function SettingsScreen() {
     setAppearanceError(null);
     try {
       await setHomeSnapshotTimeline(nextTimeline);
+      showToast('Home timeline updated.', 'positive');
     } catch (cause: unknown) {
-      setAppearanceError(
+      showToast(
         cause instanceof Error
           ? cause.message
           : 'Unable to update home timeline.',
+        'destructive',
       );
     } finally {
       setIsUpdatingTimeline(false);
@@ -378,9 +479,11 @@ export default function SettingsScreen() {
       setCategories(updated);
       setNewCategoryInput('');
       notifyDataChanged();
+      showToast('Category added.', 'positive');
     } catch (cause: unknown) {
-      setCategoryError(
+      showToast(
         cause instanceof Error ? cause.message : 'Unable to add category.',
+        'destructive',
       );
     } finally {
       setIsSavingCategory(false);
@@ -395,12 +498,45 @@ export default function SettingsScreen() {
       const updated = await categoryRepository.removeCustom(name);
       setCategories(updated);
       notifyDataChanged();
+      showToast(`Removed "${name}".`, 'info');
     } catch (cause: unknown) {
-      setCategoryError(
+      showToast(
         cause instanceof Error ? cause.message : 'Unable to remove category.',
+        'destructive',
       );
     } finally {
       setIsSavingCategory(false);
+    }
+  }
+
+  async function handleSaveBudget() {
+    if (isSavingBudget) return;
+    let parsedMinor: number;
+    try {
+      parsedMinor = parseMajorToMinor(budgetInput);
+      if (parsedMinor <= 0) {
+        throw new Error('Monthly budget must be greater than zero.');
+      }
+    } catch (cause) {
+      showToast(
+        cause instanceof Error ? cause.message : 'Enter a valid budget amount.',
+        'destructive',
+      );
+      return;
+    }
+    setIsSavingBudget(true);
+    try {
+      const saved = await budgetRepository.setMonthlyLimitMinor(parsedMinor);
+      setMonthlyBudgetMinor(saved);
+      notifyDataChanged();
+      showToast('Monthly budget saved.', 'positive');
+    } catch (cause) {
+      showToast(
+        cause instanceof Error ? cause.message : 'Unable to save monthly budget.',
+        'destructive',
+      );
+    } finally {
+      setIsSavingBudget(false);
     }
   }
 
@@ -412,9 +548,11 @@ export default function SettingsScreen() {
       const updated = await paymentMethodRepository.addCustom(newPaymentMethodInput);
       setPaymentMethods(updated);
       setNewPaymentMethodInput('');
+      showToast('Payment method added.', 'positive');
     } catch (cause: unknown) {
-      setPaymentMethodError(
+      showToast(
         cause instanceof Error ? cause.message : 'Unable to add payment method.',
+        'destructive',
       );
     } finally {
       setIsSavingPaymentMethod(false);
@@ -428,11 +566,13 @@ export default function SettingsScreen() {
     try {
       const updated = await paymentMethodRepository.removeCustom(name);
       setPaymentMethods(updated);
+      showToast(`Removed "${name}".`, 'info');
     } catch (cause: unknown) {
-      setPaymentMethodError(
+      showToast(
         cause instanceof Error
           ? cause.message
           : 'Unable to remove payment method.',
+        'destructive',
       );
     } finally {
       setIsSavingPaymentMethod(false);
@@ -440,20 +580,41 @@ export default function SettingsScreen() {
   }
 
   async function handleExportBackup() {
-    if (isExportingBackup || isPickingBackup || isRestoringBackup) return;
+    if (isExportingBackup || isExportingCsv || isPickingBackup || isRestoringBackup) return;
     setIsExportingBackup(true);
     setBackupFeedback(null);
     try {
       const doc = await backupRepository.exportDocument();
       const result = await backupExportService.exportBackup(doc);
-      setBackupFeedback({ tone: 'positive', text: result.message });
+      showToast(result.message, 'positive');
     } catch (cause: unknown) {
-      setBackupFeedback({
-        tone: 'destructive',
-        text: cause instanceof Error ? cause.message : 'Unable to export backup.',
-      });
+      showToast(
+        cause instanceof Error ? cause.message : 'Unable to export backup.',
+        'destructive',
+      );
     } finally {
       setIsExportingBackup(false);
+    }
+  }
+
+  async function handleExportCsv() {
+    if (isExportingBackup || isExportingCsv || isPickingBackup || isRestoringBackup) return;
+    setIsExportingCsv(true);
+    setBackupFeedback(null);
+    try {
+      const [allTransactions, allSources] = await Promise.all([
+        transactionRepository.listByDateRange({ includeVoided: true }),
+        sourceRepository.list({ includeArchived: true }),
+      ]);
+      const result = await exportTransactionsCsv(allTransactions, allSources);
+      showToast(result.message, 'positive');
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error ? cause.message : 'Unable to export CSV.',
+        'destructive',
+      );
+    } finally {
+      setIsExportingCsv(false);
     }
   }
 
@@ -527,6 +688,32 @@ export default function SettingsScreen() {
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
+  const menuItems: readonly {
+    key: SettingsSubpage;
+    icon: AppIconName;
+    title: string;
+  }[] = [
+    { key: 'privacy-security', icon: 'lock', title: 'Privacy & Security' },
+    { key: 'notifications', icon: 'bell', title: 'Notifications' },
+    { key: 'data', icon: 'sync', title: 'Data' },
+    { key: 'appearance', icon: 'settings', title: 'Appearance' },
+    { key: 'budget-expenses', icon: 'chart', title: 'Budget & Expenses' },
+    { key: 'about', icon: 'info', title: 'About' },
+  ];
+
+  const activeMeta = activeSubpage ? SUBPAGE_META[activeSubpage] : null;
+  const animatedStyle = {
+    opacity: transitionAnim,
+    transform: [
+      {
+        translateX: transitionAnim.interpolate({
+          inputRange: [0, 1],
+          outputRange: [activeSubpage ? 20 : -16, 0],
+        }),
+      },
+    ],
+  };
+
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
@@ -547,137 +734,186 @@ export default function SettingsScreen() {
             <View style={styles.header}>
               <Pressable
                 onPress={() => {
-                  if (router.canGoBack()) {
+                  if (activeSubpage !== null) {
+                    navigateToSubpage(null);
+                  } else if (router.canGoBack()) {
                     router.back();
                   } else {
                     router.replace('/');
                   }
                 }}
                 accessibilityRole="button"
-                accessibilityLabel="Back"
+                accessibilityLabel={activeSubpage ? 'Back to Settings' : 'Back'}
                 style={({ pressed }) => [
                   styles.backButton,
                   pressed && styles.pressed,
                 ]}>
                 <AppIcon name="chevron-left" size={18} colorKey="primary" />
                 <ThemedText type="smallBold" themeColor="primary">
-                  Back
+                  {activeSubpage ? 'Settings' : 'Back'}
                 </ThemedText>
               </Pressable>
-              <ThemedText type="title">Settings</ThemedText>
+              <ThemedText type="title">
+                {activeMeta ? activeMeta.title : 'Settings'}
+              </ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                Privacy, security, notifications, and backup.
+                {activeMeta
+                  ? activeMeta.subtitle
+                  : 'Choose a category to view and update preferences.'}
               </ThemedText>
             </View>
 
-            <SettingsPrivacySecuritySection
-              isPrivacyEnabled={isPrivacyEnabled}
-              privacyError={privacyError}
-              onTogglePrivacy={(value) => {
-                void handleTogglePrivacyMode(value);
-              }}
-              isAppLockSupported={isAppLockSupported}
-              hasPin={hasPin}
-              pinLength={pinLength}
-              biometricsEnabled={biometricsEnabled}
-              biometricStatus={biometricStatus}
-              autoLockPolicy={autoLockPolicy}
-              isUpdatingBiometrics={isUpdatingBiometrics}
-              isUpdatingAutoLock={isUpdatingAutoLock}
-              securityFeedback={securityFeedback}
-              onOpenPinFlow={setPinFlowMode}
-              onToggleBiometrics={(value) => {
-                void handleToggleBiometrics(value);
-              }}
-              onSelectAutoLock={(policy) => {
-                void handleSelectAutoLock(policy);
-              }}
-              onLockNow={lockNow}
-            />
-
-            <SettingsNotificationsSection
-              reminderPrefs={reminderPrefs}
-              isSavingPrefs={isSavingPrefs}
-              prefsError={prefsError}
-              notificationStatus={notificationStatus}
-              notificationFeedback={notificationFeedback}
-              isTestingNotification={isTestingNotification}
-              onUpdatePrefs={(patch) => {
-                void updateReminderPreferences(patch);
-              }}
-              onToggleLeadDay={handleToggleLeadDay}
-              onTestNotification={() => {
-                void handleTestNotification();
-              }}
-            />
-
-            <SettingsDataSection
-              isBusy={isExportingBackup || isPickingBackup || isRestoringBackup}
-              isExporting={isExportingBackup}
-              isPicking={isPickingBackup}
-              feedback={backupFeedback}
-              onExport={() => {
-                void handleExportBackup();
-              }}
-              onRestore={() => {
-                void handleStartRestore();
-              }}
-            />
-
-            <SettingsAppearanceSection
-              themePreference={themePreference}
-              defaultCurrency={defaultCurrency}
-              homeSnapshotTimeline={homeSnapshotTimeline}
-              isUpdatingTheme={isUpdatingTheme}
-              isUpdatingCurrency={isUpdatingCurrency}
-              isUpdatingTimeline={isUpdatingTimeline}
-              error={appearanceError ?? preferencesError}
-              onSelectTheme={(option) => {
-                void handleSelectTheme(option);
-              }}
-              onSelectCurrency={(code) => {
-                void handleSelectCurrency(code);
-              }}
-              onSelectHomeTimeline={(option) => {
-                void handleSelectHomeTimeline(option);
-              }}
-            />
-
-            <SettingsExpensesSection
-              categories={categories}
-              newCategoryInput={newCategoryInput}
-              isSavingCategory={isSavingCategory}
-              categoryError={categoryError}
-              onChangeNewCategory={(value) => {
-                setNewCategoryInput(value);
-                setCategoryError(null);
-              }}
-              onAddCategory={() => {
-                void handleAddCategory();
-              }}
-              onRemoveCategory={(name) => {
-                void handleRemoveCategory(name);
-              }}
-              paymentMethods={paymentMethods}
-              newPaymentMethodInput={newPaymentMethodInput}
-              isSavingPaymentMethod={isSavingPaymentMethod}
-              paymentMethodError={paymentMethodError}
-              onChangeNewPaymentMethod={(value) => {
-                setNewPaymentMethodInput(value);
-                setPaymentMethodError(null);
-              }}
-              onAddPaymentMethod={() => {
-                void handleAddPaymentMethod();
-              }}
-              onRemovePaymentMethod={(name) => {
-                void handleRemovePaymentMethod(name);
-              }}
-            />
-
-            <SettingsAboutSection
-              version={appVersion}
-              onOpenAbout={() => setIsAboutVisible(true)}
-            />
+            <Animated.View style={[styles.bodyWrap, animatedStyle]}>
+              {activeSubpage === null ? (
+                <View style={styles.menuList}>
+                  {menuItems.map((item) => (
+                    <Card key={item.key} style={styles.menuItemCard}>
+                      <SettingRow
+                        icon={item.icon}
+                        title={item.title}
+                        trailing={
+                          <AppIcon
+                            name="chevron-right"
+                            size={16}
+                            colorKey="textSecondary"
+                          />
+                        }
+                        onPress={() => navigateToSubpage(item.key)}
+                      />
+                    </Card>
+                  ))}
+                </View>
+              ) : activeSubpage === 'privacy-security' ? (
+                <SettingsPrivacySecuritySection
+                  part="all"
+                  isPrivacyEnabled={isPrivacyEnabled}
+                  privacyError={privacyError}
+                  onTogglePrivacy={(value) => {
+                    void handleTogglePrivacyMode(value);
+                  }}
+                  isAppLockSupported={isAppLockSupported}
+                  hasPin={hasPin}
+                  pinLength={pinLength}
+                  biometricsEnabled={biometricsEnabled}
+                  biometricStatus={biometricStatus}
+                  autoLockPolicy={autoLockPolicy}
+                  isUpdatingBiometrics={isUpdatingBiometrics}
+                  isUpdatingAutoLock={isUpdatingAutoLock}
+                  securityFeedback={securityFeedback}
+                  onOpenPinFlow={setPinFlowMode}
+                  onToggleBiometrics={(value) => {
+                    void handleToggleBiometrics(value);
+                  }}
+                  onSelectAutoLock={(policy) => {
+                    void handleSelectAutoLock(policy);
+                  }}
+                />
+              ) : activeSubpage === 'notifications' ? (
+                <SettingsNotificationsSection
+                  reminderPrefs={reminderPrefs}
+                  isSavingPrefs={isSavingPrefs}
+                  prefsError={prefsError}
+                  notificationStatus={notificationStatus}
+                  notificationFeedback={notificationFeedback}
+                  isTestingNotification={isTestingNotification}
+                  onUpdatePrefs={(patch) => {
+                    void updateReminderPreferences(patch);
+                  }}
+                  onTestNotification={() => {
+                    void handleTestNotification();
+                  }}
+                />
+              ) : activeSubpage === 'data' ? (
+                <SettingsDataSection
+                  isBusy={
+                    isExportingBackup ||
+                    isExportingCsv ||
+                    isPickingBackup ||
+                    isRestoringBackup
+                  }
+                  isExporting={isExportingBackup}
+                  isExportingCsv={isExportingCsv}
+                  isPicking={isPickingBackup}
+                  feedback={backupFeedback}
+                  onExport={() => {
+                    void handleExportBackup();
+                  }}
+                  onExportCsv={() => {
+                    void handleExportCsv();
+                  }}
+                  onRestore={() => {
+                    void handleStartRestore();
+                  }}
+                />
+              ) : activeSubpage === 'appearance' ? (
+                <SettingsAppearanceSection
+                  themePreference={themePreference}
+                  defaultCurrency={defaultCurrency}
+                  homeSnapshotTimeline={homeSnapshotTimeline}
+                  isUpdatingTheme={isUpdatingTheme}
+                  isUpdatingCurrency={isUpdatingCurrency}
+                  isUpdatingTimeline={isUpdatingTimeline}
+                  error={appearanceError ?? preferencesError}
+                  onSelectTheme={(option) => {
+                    void handleSelectTheme(option);
+                  }}
+                  onSelectCurrency={(code) => {
+                    void handleSelectCurrency(code);
+                  }}
+                  onSelectHomeTimeline={(option) => {
+                    void handleSelectHomeTimeline(option);
+                  }}
+                />
+              ) : activeSubpage === 'budget-expenses' ? (
+                <>
+                  <SettingsBudgetSection
+                    currencyCode={defaultCurrency}
+                    inputValue={budgetInput}
+                    savedBudgetMinor={monthlyBudgetMinor}
+                    isSaving={isSavingBudget}
+                    onChangeInput={setBudgetInput}
+                    onSave={() => {
+                      void handleSaveBudget();
+                    }}
+                  />
+                  <SettingsExpensesSection
+                    categories={categories}
+                    newCategoryInput={newCategoryInput}
+                    isSavingCategory={isSavingCategory}
+                    categoryError={categoryError}
+                    onChangeNewCategory={(value) => {
+                      setNewCategoryInput(value);
+                      setCategoryError(null);
+                    }}
+                    onAddCategory={() => {
+                      void handleAddCategory();
+                    }}
+                    onRemoveCategory={(name) => {
+                      void handleRemoveCategory(name);
+                    }}
+                    paymentMethods={paymentMethods}
+                    newPaymentMethodInput={newPaymentMethodInput}
+                    isSavingPaymentMethod={isSavingPaymentMethod}
+                    paymentMethodError={paymentMethodError}
+                    onChangeNewPaymentMethod={(value) => {
+                      setNewPaymentMethodInput(value);
+                      setPaymentMethodError(null);
+                    }}
+                    onAddPaymentMethod={() => {
+                      void handleAddPaymentMethod();
+                    }}
+                    onRemovePaymentMethod={(name) => {
+                      void handleRemovePaymentMethod(name);
+                    }}
+                  />
+                </>
+              ) : (
+                <SettingsAboutSection
+                  version={appVersion}
+                  onOpenAbout={() => setIsAboutVisible(true)}
+                />
+              )}
+            </Animated.View>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -748,6 +984,17 @@ const styles = StyleSheet.create({
     gap: Spacing.half,
     minHeight: 44,
     paddingRight: Spacing.two,
+  },
+  bodyWrap: {
+    gap: Spacing.four,
+  },
+  menuList: {
+    gap: Spacing.two,
+  },
+  menuItemCard: {
+    padding: 0,
+    gap: 0,
+    overflow: 'hidden',
   },
   pressed: { opacity: 0.72 },
 });

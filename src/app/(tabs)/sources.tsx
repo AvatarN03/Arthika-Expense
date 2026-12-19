@@ -12,8 +12,8 @@ import { UpdateBalance } from '@/components/sources/update-balance';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
-import { BreakdownBarChart } from '@/components/ui/breakdown-bar-chart';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DonutChart } from '@/components/ui/donut-chart';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
 import { TransferForm } from '@/components/transfers/transfer-form';
@@ -37,7 +37,6 @@ import {
   calculateTrackedBalances,
 } from '@/domain/balance';
 import { buildBreakdownSegments } from '@/domain/chart-data';
-import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
 import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
@@ -155,18 +154,18 @@ export default function SourcesScreen() {
   const hasArchived = sources.some((source) => source.isArchived);
   const canTransfer = activeSources.length >= 2;
   const chartCurrency = visibleOverviewSources[0]?.currencyCode ?? defaultCurrency;
-  const typeMixChart = useMemo(
+  const sourceMixChart = useMemo(
     () =>
       buildBreakdownSegments(
         visibleOverviewSources
           .filter((source) => source.currencyCode === chartCurrency)
           .map((source) => ({
-            id: source.type,
-            label: SOURCE_TYPE_LABELS[source.type],
+            id: source.id,
+            label: source.name,
             valueMinor:
               balanceById.get(source.id)?.balanceMinor ?? source.openingBalanceMinor,
           })),
-        { maxSegments: 3 },
+        { maxSegments: 5 },
       ),
     [visibleOverviewSources, balanceById, chartCurrency],
   );
@@ -225,6 +224,11 @@ export default function SourcesScreen() {
     refresh(true);
   }
 
+  const activeSourceTypes = useMemo(
+    () => Array.from(new Set(visibleOverviewSources.map((s) => s.type))),
+    [visibleOverviewSources],
+  );
+
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView edges={['left', 'right']} style={styles.screen}>
@@ -258,22 +262,29 @@ export default function SourcesScreen() {
             <ErrorCard message={loadError} onAction={() => refresh()} />
           ) : (
             <>
-              {typeMixChart.segments.length > 0 && (
-                <BreakdownBarChart
-                  title="Allocation by source type"
-                  subtitle={
-                    activeBalances.totals.length > 1 ? chartCurrency : undefined
-                  }
-                  segments={typeMixChart.segments}
-                  currencyCode={chartCurrency}
-                />
-              )}
-
               {activeBalances.totals.length > 0 && (
                 <View style={[styles.totalStrip, { borderBottomColor: theme.border }]}>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    Total amount
-                  </ThemedText>
+                  <View style={styles.totalLeft}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Total balance
+                    </ThemedText>
+                    <View style={styles.avatarStack}>
+                      {activeSourceTypes.slice(0, 4).map((type, idx) => (
+                        <View
+                          key={type}
+                          style={[
+                            styles.avatarBubble,
+                            {
+                              backgroundColor: theme.backgroundSelected,
+                              borderColor: theme.background,
+                              marginLeft: idx === 0 ? 0 : -8,
+                            },
+                          ]}>
+                          <AppIcon name={type} size={13} colorKey="primary" />
+                        </View>
+                      ))}
+                    </View>
+                  </View>
                   <View style={styles.totalAmountsCol}>
                     {activeBalances.totals.map((total) => (
                       <ThemedText
@@ -335,13 +346,27 @@ export default function SourcesScreen() {
                   description="Tap + Add above to track a bank account, cash, or wallet."
                 />
               ) : (
-                <SourceListCard
-                  sources={visibleRows}
-                  balanceById={balanceById}
-                  hiddenIds={hiddenSet}
-                  onOpenDetail={setDetailTargetId}
-                  onOpenMenu={setMenuSourceId}
-                />
+                <>
+                  <SourceListCard
+                    sources={visibleRows}
+                    balanceById={balanceById}
+                    hiddenIds={hiddenSet}
+                    onOpenDetail={setDetailTargetId}
+                    onOpenMenu={setMenuSourceId}
+                  />
+
+                  {sourceMixChart.segments.length > 0 && (
+                    <DonutChart
+                      title="Sources breakdown"
+                      subtitle={
+                        activeBalances.totals.length > 1 ? chartCurrency : undefined
+                      }
+                      segments={sourceMixChart.segments}
+                      currencyCode={chartCurrency}
+                      totalMinor={sourceMixChart.totalMinor}
+                    />
+                  )}
+                </>
               )}
             </>
           )}
@@ -416,34 +441,24 @@ export default function SourcesScreen() {
         )}
       </Modal>
 
-      <Modal
-        visible={isAddVisible}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setAddVisible(false)}>
-        {isAddVisible && (
-          <SourceEditorForm
-            mode="create"
-            onClose={() => setAddVisible(false)}
-            onCreate={handleCreate}
-          />
-        )}
-      </Modal>
+      {isAddVisible && (
+        <SourceEditorForm
+          mode="create"
+          visible
+          onClose={() => setAddVisible(false)}
+          onCreate={handleCreate}
+        />
+      )}
 
-      <Modal
-        visible={editTarget !== null}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setEditTargetId(null)}>
-        {editTarget && (
-          <SourceEditorForm
-            mode="edit"
-            source={editTarget}
-            onClose={() => setEditTargetId(null)}
-            onUpdate={(details) => handleUpdate(editTarget.id, details)}
-          />
-        )}
-      </Modal>
+      {editTarget && (
+        <SourceEditorForm
+          mode="edit"
+          visible
+          source={editTarget}
+          onClose={() => setEditTargetId(null)}
+          onUpdate={(details) => handleUpdate(editTarget.id, details)}
+        />
+      )}
 
       <Modal
         visible={transferInitialFromId !== undefined}
@@ -550,6 +565,21 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingBottom: Spacing.two,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  totalLeft: {
+    gap: 6,
+  },
+  avatarStack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  avatarBubble: {
+    width: 26,
+    height: 26,
+    borderRadius: Radii.pill,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   totalAmountsCol: {
     alignItems: 'flex-end',

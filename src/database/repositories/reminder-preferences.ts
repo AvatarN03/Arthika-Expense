@@ -8,11 +8,13 @@ import {
 
 export const ALLOWED_EMI_LEAD_DAYS = [3, 1, 0] as const;
 export const ALLOWED_REMINDER_HOURS = [8, 9, 18, 20] as const;
+export const ALLOWED_REMINDER_MINUTES = [0, 30] as const;
 
 export type ReminderPreferences = {
   emiRemindersEnabled: boolean;
   emiLeadDays: number[];
   reminderHour: number;
+  reminderMinute: number;
   shortfallAlertsEnabled: boolean;
 };
 
@@ -20,17 +22,26 @@ export const DEFAULT_REMINDER_PREFERENCES: ReminderPreferences = {
   emiRemindersEnabled: true,
   emiLeadDays: [3, 1, 0],
   reminderHour: 9,
+  reminderMinute: 0,
   shortfallAlertsEnabled: false,
 };
 
 const KEY_EMI_ENABLED = 'reminders.emi_enabled';
 const KEY_EMI_LEAD_DAYS = 'reminders.emi_lead_days';
 const KEY_REMINDER_HOUR = 'reminders.hour';
+const KEY_REMINDER_MINUTE = 'reminders.minute';
 const KEY_SHORTFALL_ENABLED = 'reminders.shortfall_enabled';
 
 function normalizeReminderHour(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 23) {
     throw new Error('Reminder hour must be an integer from 0 to 23.');
+  }
+  return value;
+}
+
+function normalizeReminderMinute(value: unknown): number {
+  if (value !== 0 && value !== 30) {
+    throw new Error('Reminder minute must be 0 or 30.');
   }
   return value;
 }
@@ -58,6 +69,15 @@ function parseHourRow(raw: string | undefined, fallback: number): number {
   if (raw === undefined) return fallback;
   const parsed = Number(raw);
   if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > 23) {
+    return fallback;
+  }
+  return parsed;
+}
+
+function parseMinuteRow(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const parsed = Number(raw);
+  if (parsed !== 0 && parsed !== 30) {
     return fallback;
   }
   return parsed;
@@ -91,6 +111,10 @@ async function readPreferencesInSession(session: DatabaseSession): Promise<Remin
     reminderHour: parseHourRow(
       map.get(KEY_REMINDER_HOUR),
       DEFAULT_REMINDER_PREFERENCES.reminderHour,
+    ),
+    reminderMinute: parseMinuteRow(
+      map.get(KEY_REMINDER_MINUTE),
+      DEFAULT_REMINDER_PREFERENCES.reminderMinute,
     ),
     shortfallAlertsEnabled: parseBooleanSetting(
       map.get(KEY_SHORTFALL_ENABLED),
@@ -128,6 +152,10 @@ export function createReminderPreferencesRepository(client: DatabaseClient) {
             patch.reminderHour !== undefined
               ? normalizeReminderHour(patch.reminderHour)
               : current.reminderHour,
+          reminderMinute:
+            patch.reminderMinute !== undefined
+              ? normalizeReminderMinute(patch.reminderMinute)
+              : current.reminderMinute,
           shortfallAlertsEnabled:
             patch.shortfallAlertsEnabled !== undefined
               ? normalizeBooleanSetting(patch.shortfallAlertsEnabled, 'Shortfall alerts enabled')
@@ -151,6 +179,12 @@ export function createReminderPreferencesRepository(client: DatabaseClient) {
           session,
           KEY_REMINDER_HOUR,
           String(next.reminderHour),
+          timestamp,
+        );
+        await upsertAppSetting(
+          session,
+          KEY_REMINDER_MINUTE,
+          String(next.reminderMinute),
           timestamp,
         );
         await upsertAppSetting(
