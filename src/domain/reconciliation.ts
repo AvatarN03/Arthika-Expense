@@ -8,6 +8,8 @@
  * are never rewritten or deleted.
  */
 
+import { assertCurrencyCode, assertSafeInteger } from '../lib/validation';
+
 export type ReconciliationInput = {
   previousBalanceMinor: number;
   enteredBalanceMinor: number;
@@ -28,24 +30,6 @@ export type ReconciliationResult = {
   adjustment: ReconciliationAdjustment | null;
 };
 
-function assertSafeInteger(value: unknown, label: string): asserts value is number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new Error(`${label} must be a safe integer in minor units.`);
-  }
-}
-
-function assertCurrencyCode(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) {
-    throw new Error('Currency code must be three uppercase letters.');
-  }
-}
-
-/**
- * Calculates the difference between the entered (observed) balance and the
- * previously tracked balance, and derives the single adjustment that reconciles
- * them. A positive difference becomes a credit adjustment; a negative
- * difference becomes a debit adjustment; zero means no adjustment is needed.
- */
 export function reconcile(input: ReconciliationInput): ReconciliationResult {
   assertSafeInteger(input.previousBalanceMinor, 'Previous balance');
   assertSafeInteger(input.enteredBalanceMinor, 'Entered balance');

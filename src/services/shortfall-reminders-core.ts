@@ -1,5 +1,5 @@
 import {
-  calculateTrackedBalances,
+  calculateBalancesForSources,
   type BalanceLedgerEntry,
   type BalanceSource,
 } from '../domain/balance';
@@ -16,6 +16,7 @@ import {
   planShortfallReminders,
   type PlanShortfallRemindersInput,
 } from '../domain/shortfall-reminders';
+import { localTodayYyyyMmDd } from '../lib/date';
 import {
   reconcileNotificationsForPrefix,
   type NotificationService,
@@ -42,13 +43,6 @@ export type SyncShortfallAlertsFromDataInput = {
 };
 
 export type SyncShortfallRemindersResult = ReconcileNotificationsResult;
-
-function toLocalYyyyMmDd(date: Date): string {
-  const y = String(date.getFullYear()).padStart(4, '0');
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 /**
  * Pure coordination for scheduling or pruning `shortfall:` local alerts
@@ -87,13 +81,9 @@ export function syncShortfallAlertsFromDataWithService(
 
   const now = input.now ?? new Date();
   const horizonDays = input.horizonDays ?? DEFAULT_COMMITMENT_HORIZON_DAYS;
-  const endDate = addDaysToYyyyMmDd(toLocalYyyyMmDd(now), horizonDays);
+  const endDate = addDaysToYyyyMmDd(localTodayYyyyMmDd(now), horizonDays);
 
-  const activeIds = new Set(input.sources.map((source) => source.id));
-  const balances = calculateTrackedBalances(
-    input.sources,
-    input.ledgerEntries.filter((entry) => activeIds.has(entry.sourceId)),
-  );
+  const balances = calculateBalancesForSources(input.sources, input.ledgerEntries);
   const commitments = calculateEmiCommitments({
     schedules: input.schedules,
     paidOccurrences: input.paidOccurrences,

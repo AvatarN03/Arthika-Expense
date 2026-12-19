@@ -8,7 +8,9 @@
  * repeated syncs never create duplicate OS notifications.
  */
 
+import { localTodayYyyyMmDd, toYyyyMmDd } from '../lib/date';
 import { formatMinor } from '../lib/money';
+import { normalizeRequiredText } from '../lib/validation';
 import {
   addDaysToYyyyMmDd,
   emiOccurrenceKey,
@@ -61,17 +63,7 @@ export type PlanEmiRemindersInput = {
 };
 
 function assertNonEmptyText(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`${label} is required.`);
-  }
-  return value.trim();
-}
-
-function toLocalYyyyMmDd(date: Date): string {
-  const year = String(date.getFullYear()).padStart(4, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return normalizeRequiredText(value, label);
 }
 
 function subtractDaysFromYyyyMmDd(yyyyMmDd: string, days: number): string {
@@ -79,11 +71,7 @@ function subtractDaysFromYyyyMmDd(yyyyMmDd: string, days: number): string {
   const month = parseInt(yyyyMmDd.slice(5, 7), 10);
   const day = parseInt(yyyyMmDd.slice(8, 10), 10);
   const d = new Date(Date.UTC(year, month - 1, day) - days * 24 * 60 * 60 * 1000);
-  return [
-    String(d.getUTCFullYear()).padStart(4, '0'),
-    String(d.getUTCMonth() + 1).padStart(2, '0'),
-    String(d.getUTCDate()).padStart(2, '0'),
-  ].join('-');
+  return toYyyyMmDd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
 function buildLocalTriggerDate(yyyyMmDd: string, hour: number, minute: number): Date {
@@ -265,7 +253,7 @@ export function planEmiReminders(input: PlanEmiRemindersInput): PlannedEmiRemind
 
   const paidKeys = buildExcludedKeySet(input.paidOccurrences, 'paidOccurrences');
   const skippedKeys = buildExcludedKeySet(input.skippedOccurrences, 'skippedOccurrences');
-  const today = toLocalYyyyMmDd(now);
+  const today = localTodayYyyyMmDd(now);
   const horizonEndDate = addDaysToYyyyMmDd(today, horizonDays);
 
   const seenScheduleIds = new Set<string>();

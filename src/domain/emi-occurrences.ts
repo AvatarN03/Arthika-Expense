@@ -17,6 +17,7 @@
  */
 
 import type { EmiFrequency } from '../database/repositories/emi-schedules';
+import { assertValidYyyyMmDd, parseValidYyyyMmDd, toYyyyMmDd } from '../lib/date';
 
 export type EmiOccurrence = {
   /** 1-based sequence number within the schedule (1 = first instalment). */
@@ -35,31 +36,8 @@ export type GenerateOccurrencesInput = {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function parseDate(yyyyMmDd: string): { year: number; month: number; day: number } {
-  if (typeof yyyyMmDd !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(yyyyMmDd)) {
-    throw new Error(`Date must be a YYYY-MM-DD string, got: "${yyyyMmDd}"`);
-  }
-  const year = parseInt(yyyyMmDd.slice(0, 4), 10);
-  const month = parseInt(yyyyMmDd.slice(5, 7), 10);
-  const day = parseInt(yyyyMmDd.slice(8, 10), 10);
-  // Validate by round-tripping through Date (UTC)
-  const d = new Date(Date.UTC(year, month - 1, day));
-  if (
-    Number.isNaN(d.getTime()) ||
-    d.getUTCFullYear() !== year ||
-    d.getUTCMonth() + 1 !== month ||
-    d.getUTCDate() !== day
-  ) {
-    throw new Error(`"${yyyyMmDd}" is not a valid calendar date.`);
-  }
-  return { year, month, day };
-}
-
-function toYyyyMmDd(year: number, month: number, day: number): string {
-  return [
-    String(year).padStart(4, '0'),
-    String(month).padStart(2, '0'),
-    String(day).padStart(2, '0'),
-  ].join('-');
+  assertValidYyyyMmDd(yyyyMmDd, 'Date');
+  return parseValidYyyyMmDd(yyyyMmDd)!;
 }
 
 function daysInMonth(year: number, month: number): number {

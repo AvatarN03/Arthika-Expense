@@ -1,0 +1,649 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { AddEmiForm } from '@/components/emis/add-emi-form';
+import { EditEmi } from '@/components/emis/edit-emi';
+import {
+  EmiOccurrenceCard,
+  type EmiOccurrenceRow,
+} from '@/components/emis/emi-occurrence-card';
+import { EmiScheduleCard } from '@/components/emis/emi-schedule-card';
+import { ShortfallWarningsCard } from '@/components/emis/shortfall-warnings-card';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { SectionHeader } from '@/components/ui/section-header';
+import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
+import { Radii, Spacing } from '@/constants/theme';
+import { useAppLock } from '@/contexts/app-lock-context';
+import { useAppPreferences } from '@/contexts/app-preferences-context';
+import { usePrivacy } from '@/contexts/privacy-context';
+import { useDatabase } from '@/database/database-provider';
+import {
+  createEmiScheduleRepository,
+  type CreateEmiSchedule,
+  type EmiSchedule,
+  type EmiStatus,
+} from '@/database/repositories/emi-schedules';
+import {
+  createMoneySourceRepository,
+  type MoneySource,
+} from '@/database/repositories/money-sources';
+import {
+  createReminderPreferencesRepository,
+  DEFAULT_REMINDER_PREFERENCES,
+  type ReminderPreferences,
+} from '@/database/repositories/reminder-preferences';
+import {
+  createTransactionRepository,
+  type EmiPayment,
+  type TransactionLedgerEntry,
+} from '@/database/repositories/transactions';
+import { calculateBalancesForSources } from '@/domain/balance';
+import {
+  addDaysToYyyyMmDd,
+  calculateEmiCommitments,
+  calculateSourceShortfalls,
+  DEFAULT_COMMITMENT_HORIZON_DAYS,
+  emiOccurrenceKey,
+  toPaidOccurrenceKeySet,
+} from '@/domain/emi-commitments';
+import { generateOccurrences } from '@/domain/emi-occurrences';
+import {
+  calculateOccurrenceStatus,
+  type OccurrenceStatus,
+} from '@/domain/emi-status';
+import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { useTheme } from '@/hooks/use-theme';
+import { localTodayYyyyMmDd } from '@/lib/date';
+import {
+  cancelEmiOccurrenceReminders,
+  cancelEmiScheduleReminders,
+  rescheduleEmiSchedule,
+} from '@/services/emi-reminders';
+import { syncAllRemindersFromData } from '@/services/reminder-sync';
+
+export default function EmisScreen() {
+  const theme = useTheme();
+  const reducedMotion = useReducedMotion();
+  const { hasPin } = useAppLock();
+  const { dataRevision, notifyDataChanged } = useAppPreferences();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
+  const redactReminderAmounts = isPrivacyEnabled || hasPin;
+  const client = useDatabase();
+  const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
+  const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
+  const preferencesRepository = useMemo(
+    () => createReminderPreferencesRepository(client),
+    [client],
+  );
+
+  const [schedules, setSchedules] = useState<EmiSchedule[]>([]);
+  const [sources, setSources] = useState<MoneySource[]>([]);
+  const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(
+    DEFAULT_REMINDER_PREFERENCES,
+  );
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isAddVisible, setAddVisible] = useState(false);
+  const [editTargetId, setEditTargetId] = useState<string | null>(null);
+  const [confirmCompleteTarget, setConfirmCompleteTarget] =
+    useState<EmiSchedule | null>(null);
+  const [isCompleting, setIsCompleting] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [showPast, setShowPast] = useState(false);
+
+  const loadEmisData = useCallback(
+    (isCancelled?: () => boolean) => {
+      return Promise.all([
+        emiRepository.list(),
+        sourceRepository.list(),
+        transactionRepository.listAllEmiPayments(),
+        transactionRepository.listLedgerEntries(),
+        preferencesRepository.get(),
+      ])
+        .then(([emiList, sourceList, payments, entries, prefs]) => {
+          if (isCancelled?.()) return;
+          setSchedules(emiList);
+          setSources(sourceList);
+          setEmiPayments(payments);
+          setLedgerEntries(entries);
+          setReminderPrefs(prefs);
+          setLoadError(null);
+          void syncAllRemindersFromData({
+            schedules: emiList,
+            sources: sourceList,
+            ledgerEntries: entries,
+            paidOccurrences: payments,
+            preferences: prefs,
+            redactAmounts: redactReminderAmounts,
+          }).catch(() => {});
+        })
+        .catch((cause: unknown) => {
+          if (isCancelled?.()) return;
+          setLoadError(
+            cause instanceof Error ? cause.message : 'Unable to load EMI schedules.',
+          );
+        })
+        .finally(() => {
+          if (!isCancelled?.()) setIsLoading(false);
+        });
+    },
+    [
+      emiRepository,
+      sourceRepository,
+      transactionRepository,
+      preferencesRepository,
+      redactReminderAmounts,
+    ],
+  );
+
+  useFocusAndRevisionReload(loadEmisData, dataRevision);
+
+  function refresh() {
+    setIsLoading(true);
+    setLoadError(null);
+    return loadEmisData();
+  }
+
+  const sourceNameById = useMemo(
+    () => new Map(sources.map((s) => [s.id, s.name])),
+    [sources],
+  );
+
+  const editTarget = useMemo(
+    () => schedules.find((s) => s.id === editTargetId) ?? null,
+    [schedules, editTargetId],
+  );
+
+  const paidKeys = useMemo(
+    () => toPaidOccurrenceKeySet(emiPayments),
+    [emiPayments],
+  );
+
+  const { activeRows, pastRows, commitmentTotals, totalUnpaidCount, shortfalls } =
+    useMemo(() => {
+      const today = localTodayYyyyMmDd();
+      const horizon = addDaysToYyyyMmDd(today, DEFAULT_COMMITMENT_HORIZON_DAYS);
+      const active: EmiOccurrenceRow[] = [];
+      const past: EmiOccurrenceRow[] = [];
+
+      for (const schedule of schedules) {
+        if (schedule.status === 'completed') continue;
+        const occurrences = generateOccurrences(
+          {
+            startDate: schedule.startDate,
+            frequency: schedule.frequency,
+            totalOccurrences: schedule.totalOccurrences,
+          },
+          horizon,
+        );
+        for (const occ of occurrences) {
+          const status = calculateOccurrenceStatus({
+            dueDate: occ.dueDate,
+            isPaid: paidKeys.has(emiOccurrenceKey(schedule.id, occ.occurrenceNumber)),
+            isSkipped: false,
+            today,
+          });
+          const row: EmiOccurrenceRow = { schedule, occurrence: occ, status };
+          if (status === 'paid' || status === 'skipped') {
+            past.push(row);
+          } else {
+            active.push(row);
+          }
+        }
+      }
+
+      const statusOrder: Record<OccurrenceStatus, number> = {
+        overdue: 0,
+        'due-today': 1,
+        upcoming: 2,
+        paid: 3,
+        skipped: 4,
+      };
+      active.sort((a, b) => {
+        const diff = statusOrder[a.status] - statusOrder[b.status];
+        return diff !== 0 ? diff : a.occurrence.dueDate.localeCompare(b.occurrence.dueDate);
+      });
+
+      const commitments = calculateEmiCommitments({
+        schedules,
+        paidOccurrences: paidKeys,
+        endDate: horizon,
+      });
+
+      const balances = calculateBalancesForSources(sources, ledgerEntries);
+
+      return {
+        activeRows: active,
+        pastRows: past,
+        commitmentTotals: commitments.totals,
+        totalUnpaidCount: commitments.totals.reduce(
+          (sum, item) => sum + item.unpaidOccurrenceCount,
+          0,
+        ),
+        shortfalls: calculateSourceShortfalls(balances.sources, commitments),
+      };
+    }, [schedules, paidKeys, sources, ledgerEntries]);
+
+  const visibleSchedules = useMemo(
+    () => schedules.filter((s) => showCompleted || s.status !== 'completed'),
+    [schedules, showCompleted],
+  );
+
+  const completedCount = useMemo(
+    () => schedules.filter((s) => s.status === 'completed').length,
+    [schedules],
+  );
+
+  async function handleSetStatus(id: string, status: EmiStatus) {
+    setActionError(null);
+    try {
+      const updated = await emiRepository.setStatus(id, status);
+      if (status === 'paused' || status === 'completed') {
+        void cancelEmiScheduleReminders(id).catch(() => {});
+      } else if (updated) {
+        void rescheduleEmiSchedule({
+          schedule: updated,
+          sourceName: sourceNameById.get(updated.sourceId),
+          paidOccurrences: paidKeys,
+          enabled: reminderPrefs.emiRemindersEnabled,
+          leadDays: reminderPrefs.emiLeadDays,
+          reminderHour: reminderPrefs.reminderHour,
+          redactAmounts: redactReminderAmounts,
+        }).catch(() => {});
+      }
+      notifyDataChanged();
+      refresh();
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to update this EMI.',
+      );
+    }
+  }
+
+  async function handleConfirmComplete() {
+    if (!confirmCompleteTarget || isCompleting) return;
+    setIsCompleting(true);
+    try {
+      await handleSetStatus(confirmCompleteTarget.id, 'completed');
+      setConfirmCompleteTarget(null);
+    } finally {
+      setIsCompleting(false);
+    }
+  }
+
+  async function handleCreate(input: CreateEmiSchedule) {
+    const created = await emiRepository.create(input);
+    void rescheduleEmiSchedule({
+      schedule: created,
+      sourceName: sourceNameById.get(created.sourceId),
+      enabled: reminderPrefs.emiRemindersEnabled,
+      leadDays: reminderPrefs.emiLeadDays,
+      reminderHour: reminderPrefs.reminderHour,
+      redactAmounts: redactReminderAmounts,
+    }).catch(() => {});
+    notifyDataChanged();
+    refresh();
+  }
+
+  async function handleMarkPaid(row: EmiOccurrenceRow): Promise<void> {
+    setActionError(null);
+    try {
+      await transactionRepository.createEmiPayment({
+        scheduleId: row.schedule.id,
+        occurrenceNumber: row.occurrence.occurrenceNumber,
+        amountMinor: row.schedule.amountMinor,
+        occurredAt: new Date().toISOString(),
+        description: `EMI: ${row.schedule.name}`,
+      });
+      void cancelEmiOccurrenceReminders(
+        row.schedule.id,
+        row.occurrence.occurrenceNumber,
+      ).catch(() => {});
+      notifyDataChanged();
+      await refresh();
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to mark this EMI instalment as paid.',
+      );
+    }
+  }
+
+  const commitmentSummaryText =
+    totalUnpaidCount > 0 && commitmentTotals.length > 0
+      ? `Next ${DEFAULT_COMMITMENT_HORIZON_DAYS}d · ${totalUnpaidCount} unpaid · ${commitmentTotals
+          .map((item) => formatAmount(item.committedMinor, item.currencyCode))
+          .join(' · ')}`
+      : 'Recurring payment commitments';
+
+  return (
+    <ThemedView style={styles.screen}>
+      <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.headerRow}>
+            <View style={styles.headerText}>
+              <ThemedText type="heading">EMIs</ThemedText>
+              <ThemedText
+                type="label"
+                themeColor="textSecondary"
+                numberOfLines={1}
+                accessibilityLabel={
+                  isPrivacyEnabled && totalUnpaidCount > 0
+                    ? `Next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days, ${totalUnpaidCount} unpaid, amount hidden`
+                    : undefined
+                }>
+                {commitmentSummaryText}
+              </ThemedText>
+            </View>
+
+            <Pressable
+              onPress={() => setAddVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Add EMI"
+              hitSlop={4}
+              style={({ pressed }) => [
+                styles.addButton,
+                { backgroundColor: theme.primary },
+                pressed && styles.pressed,
+              ]}>
+              <AppIcon name="add" size={16} colorKey="primaryForeground" />
+              <ThemedText type="label" themeColor="primaryForeground">
+                Add EMI
+              </ThemedText>
+            </Pressable>
+          </View>
+
+          <ShortfallWarningsCard
+            shortfalls={shortfalls}
+            sourceNameById={sourceNameById}
+            horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
+          />
+
+          {actionError && (
+            <ThemedText themeColor="destructive" accessibilityRole="alert">
+              {actionError}
+            </ThemedText>
+          )}
+
+          {isLoading && schedules.length === 0 ? (
+            <LoadingCard message="Loading EMIs…" />
+          ) : loadError ? (
+            <ErrorCard message={loadError} onAction={refresh} />
+          ) : schedules.length === 0 ? (
+            <Card style={styles.emptyCard}>
+              <EmptyState
+                title="No EMI schedules yet"
+                description="Add a recurring loan or instalment to track upcoming due dates and reminders."
+              />
+              <Button label="Add EMI" onPress={() => setAddVisible(true)} />
+            </Card>
+          ) : (
+            <>
+              <View style={styles.section}>
+                <SectionHeader
+                  title="Upcoming"
+                  accessory={
+                    <ThemedText type="label" themeColor="textSecondary">
+                      {isLoading
+                        ? 'Refreshing…'
+                        : `${activeRows.length} due (${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
+                    </ThemedText>
+                  }
+                />
+                {activeRows.length === 0 ? (
+                  <Card style={styles.caughtUpCard}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {`No unpaid EMIs due in the next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days.`}
+                    </ThemedText>
+                  </Card>
+                ) : (
+                  <Card style={styles.groupCard}>
+                    {activeRows.map((row, index) => (
+                      <EmiOccurrenceCard
+                        key={`${row.schedule.id}-${row.occurrence.occurrenceNumber}`}
+                        row={row}
+                        sourceName={
+                          sourceNameById.get(row.schedule.sourceId) ??
+                          row.schedule.sourceId
+                        }
+                        separated={index > 0}
+                        onMarkPaid={handleMarkPaid}
+                      />
+                    ))}
+                  </Card>
+                )}
+              </View>
+
+              <View style={styles.section}>
+                <SectionHeader
+                  title="Schedules"
+                  accessory={
+                    completedCount > 0 ? (
+                      <Pressable
+                        onPress={() => setShowCompleted((v) => !v)}
+                        accessibilityRole="button"
+                        hitSlop={6}
+                        style={({ pressed }) => [
+                          styles.inlineAction,
+                          pressed && styles.pressed,
+                        ]}>
+                        <ThemedText type="label" themeColor="primary">
+                          {showCompleted
+                            ? 'Hide completed'
+                            : `Show completed (${completedCount})`}
+                        </ThemedText>
+                      </Pressable>
+                    ) : (
+                      <ThemedText type="label" themeColor="textSecondary">
+                        {visibleSchedules.length}
+                      </ThemedText>
+                    )
+                  }
+                />
+                {visibleSchedules.length === 0 ? (
+                  <Card style={styles.caughtUpCard}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      All EMI schedules are completed.
+                    </ThemedText>
+                  </Card>
+                ) : (
+                  <Card style={styles.groupCard}>
+                    {visibleSchedules.map((schedule, index) => (
+                      <EmiScheduleCard
+                        key={schedule.id}
+                        schedule={schedule}
+                        sourceName={
+                          sourceNameById.get(schedule.sourceId) ?? schedule.sourceId
+                        }
+                        separated={index > 0}
+                        onEdit={() => setEditTargetId(schedule.id)}
+                        onPause={() => {
+                          void handleSetStatus(schedule.id, 'paused');
+                        }}
+                        onResume={() => {
+                          void handleSetStatus(schedule.id, 'active');
+                        }}
+                        onRequestComplete={() => setConfirmCompleteTarget(schedule)}
+                      />
+                    ))}
+                  </Card>
+                )}
+              </View>
+
+              {pastRows.length > 0 && (
+                <View style={styles.section}>
+                  <Pressable
+                    onPress={() => setShowPast((v) => !v)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showPast }}
+                    style={({ pressed }) => [
+                      styles.pastToggleRow,
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText type="label" themeColor="textSecondary">
+                      {`Recent payments (${pastRows.length})`}
+                    </ThemedText>
+                    <AppIcon
+                      name={showPast ? 'chevron-up' : 'chevron-down'}
+                      size={15}
+                      colorKey="textSecondary"
+                    />
+                  </Pressable>
+                  {showPast && (
+                    <Card style={styles.groupCard}>
+                      {pastRows.map((row, index) => (
+                        <EmiOccurrenceCard
+                          key={`${row.schedule.id}-${row.occurrence.occurrenceNumber}`}
+                          row={row}
+                          sourceName={
+                            sourceNameById.get(row.schedule.sourceId) ??
+                            row.schedule.sourceId
+                          }
+                          separated={index > 0}
+                          onMarkPaid={handleMarkPaid}
+                        />
+                      ))}
+                    </Card>
+                  )}
+                </View>
+              )}
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+
+      <ConfirmDialog
+        visible={confirmCompleteTarget !== null}
+        title="Mark EMI as completed?"
+        message={
+          confirmCompleteTarget
+            ? `Mark "${confirmCompleteTarget.name}" as completed? This permanently closes the schedule and cancels its remaining reminders.`
+            : ''
+        }
+        confirmLabel={isCompleting ? 'Completing…' : 'Mark completed'}
+        confirmVariant="primary"
+        busy={isCompleting}
+        onCancel={() => setConfirmCompleteTarget(null)}
+        onConfirm={() => {
+          void handleConfirmComplete();
+        }}
+      />
+
+      <Modal
+        visible={isAddVisible}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setAddVisible(false)}>
+        {isAddVisible && (
+          <AddEmiForm
+            sources={sources}
+            onClose={() => setAddVisible(false)}
+            onSave={handleCreate}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        visible={editTarget !== null}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setEditTargetId(null)}>
+        {editTarget && (
+          <EditEmi
+            schedule={editTarget}
+            onClose={() => setEditTargetId(null)}
+            onSaved={(updated) => {
+              setEditTargetId(null);
+              if (updated) {
+                void rescheduleEmiSchedule({
+                  schedule: updated,
+                  sourceName: sourceNameById.get(updated.sourceId),
+                  paidOccurrences: paidKeys,
+                  enabled: reminderPrefs.emiRemindersEnabled,
+                  leadDays: reminderPrefs.emiLeadDays,
+                  reminderHour: reminderPrefs.reminderHour,
+                  redactAmounts: redactReminderAmounts,
+                }).catch(() => {});
+              }
+              notifyDataChanged();
+              refresh();
+            }}
+          />
+        )}
+      </Modal>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    gap: Spacing.four,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.six,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  headerText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  addButton: {
+    minHeight: 36,
+    paddingHorizontal: Spacing.two + 4,
+    paddingVertical: 6,
+    borderRadius: Radii.small,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    flexShrink: 0,
+  },
+  section: { gap: Spacing.two },
+  groupCard: {
+    padding: 0,
+    gap: 0,
+  },
+  emptyCard: {
+    gap: Spacing.three,
+  },
+  caughtUpCard: {
+    paddingVertical: Spacing.three,
+  },
+  inlineAction: {
+    minHeight: 28,
+    justifyContent: 'center',
+  },
+  pastToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.one,
+  },
+  pressed: { opacity: 0.72 },
+});

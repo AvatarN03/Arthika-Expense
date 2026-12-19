@@ -1,23 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Modal, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Radii, Spacing } from '@/constants/theme';
+import { ModalFormScaffold } from '@/components/ui/modal-sheet';
+import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
+import { Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import { createMoneySourceRepository, type MoneySource } from '@/database/repositories/money-sources';
 import { createTransactionRepository, type Transaction } from '@/database/repositories/transactions';
-import { useTheme } from '@/hooks/use-theme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { formatIsoDateTime } from '@/lib/date';
 
 import { ThemedText } from '../themed-text';
 
@@ -27,20 +22,7 @@ type ExpenseDetailModalProps = {
   onVoided: () => void;
 };
 
-function formatOccurredDateTime(occurredAt: string): string {
-  const date = new Date(occurredAt);
-  if (Number.isNaN(date.getTime())) return occurredAt;
-  return date.toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
 export function ExpenseDetailModal({ transactionId, onClose, onVoided }: ExpenseDetailModalProps) {
-  const theme = useTheme();
   const reducedMotion = useReducedMotion();
   const { defaultCurrency } = useAppPreferences();
   const { isPrivacyEnabled, formatSignedAmount } = usePrivacy();
@@ -110,127 +92,98 @@ export function ExpenseDetailModal({ transactionId, onClose, onVoided }: Expense
       presentationStyle="pageSheet"
       onRequestClose={onClose}>
       {transactionId !== null && (
-        <SafeAreaView style={styles.screen}>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-            <View style={styles.header}>
-              <View style={styles.headerText}>
-                <ThemedText type="heading">Expense detail</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {transaction?.isVoided ? 'Voided' : 'Active'}
+        <ModalFormScaffold
+          title="Expense detail"
+          subtitle={transaction?.isVoided ? 'Voided' : 'Active'}
+          keyboardAvoiding={false}
+          onClose={onClose}
+          closeDisabled={isVoiding}>
+          {isLoading ? (
+            <LoadingCard message="Loading…" />
+          ) : error ? (
+            <ErrorCard message={error} actionLabel="Close" onAction={onClose} />
+          ) : !transaction ? (
+            <Card style={styles.messageCard}>
+              <ThemedText type="small" themeColor="textSecondary">Expense not found.</ThemedText>
+              <Button label="Close" variant="secondary" onPress={onClose} />
+            </Card>
+          ) : (
+            <>
+              <Card style={styles.detailCard}>
+                <ThemedText type="label" themeColor="textSecondary">Amount</ThemedText>
+                <ThemedText
+                  type="title"
+                  style={styles.tabularAmount}
+                  accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                  {amountLabel}
                 </ThemedText>
-              </View>
-              <Pressable
-                onPress={onClose}
-                disabled={isVoiding}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-                style={({ pressed }) => [
-                  styles.closeButton,
-                  { backgroundColor: theme.backgroundElement },
-                  pressed && styles.pressed,
-                  isVoiding && styles.disabled,
-                ]}>
-                <ThemedText type="heading" themeColor="textSecondary">×</ThemedText>
-              </Pressable>
-            </View>
+                <ThemedText type="small" themeColor="textSecondary">
+                  {transaction.description ?? 'No description'}
+                </ThemedText>
+              </Card>
 
-            {isLoading ? (
-              <Card style={styles.messageCard}>
-                <ThemedText type="small" themeColor="textSecondary">Loading…</ThemedText>
-              </Card>
-            ) : error ? (
-              <Card style={styles.messageCard}>
-                <ThemedText themeColor="destructive" accessibilityRole="alert">{error}</ThemedText>
-                <Button label="Close" variant="secondary" onPress={onClose} />
-              </Card>
-            ) : !transaction ? (
-              <Card style={styles.messageCard}>
-                <ThemedText type="small" themeColor="textSecondary">Expense not found.</ThemedText>
-                <Button label="Close" variant="secondary" onPress={onClose} />
-              </Card>
-            ) : (
-              <>
-                <Card style={styles.detailCard}>
-                  <ThemedText type="label" themeColor="textSecondary">Amount</ThemedText>
-                  <ThemedText
-                    type="title"
-                    accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-                    {amountLabel}
-                  </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {transaction.description ?? 'No description'}
-                  </ThemedText>
-                </Card>
-
-                <Card style={styles.detailCard}>
+              <Card style={styles.detailCard}>
+                <View style={styles.detailRow}>
+                  <ThemedText type="small" themeColor="textSecondary">Type</ThemedText>
+                  <ThemedText type="smallBold">{transaction.type}</ThemedText>
+                </View>
+                {(transaction.category || transaction.type === 'expense') && (
                   <View style={styles.detailRow}>
-                    <ThemedText type="small" themeColor="textSecondary">Type</ThemedText>
-                    <ThemedText type="smallBold">{transaction.type}</ThemedText>
-                  </View>
-                  {(transaction.category || transaction.type === 'expense') && (
-                    <View style={styles.detailRow}>
-                      <ThemedText type="small" themeColor="textSecondary">Category</ThemedText>
-                      <ThemedText type="smallBold">
-                        {transaction.category ?? 'Uncategorized'}
-                      </ThemedText>
-                    </View>
-                  )}
-                  {source && (
-                    <View style={styles.detailRow}>
-                      <ThemedText type="small" themeColor="textSecondary">Source</ThemedText>
-                      <ThemedText type="smallBold">{source.name}</ThemedText>
-                    </View>
-                  )}
-                  <View style={styles.detailRow}>
-                    <ThemedText type="small" themeColor="textSecondary">Direction</ThemedText>
-                    <ThemedText type="smallBold">{transaction.direction}</ThemedText>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <ThemedText type="small" themeColor="textSecondary">Occurred at</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">Category</ThemedText>
                     <ThemedText type="smallBold">
-                      {formatOccurredDateTime(transaction.occurredAt)}
+                      {transaction.category ?? 'Uncategorized'}
                     </ThemedText>
                   </View>
-                  <View style={styles.detailRow}>
-                    <ThemedText type="small" themeColor="textSecondary">Status</ThemedText>
-                    <ThemedText type="smallBold" themeColor={transaction.isVoided ? 'destructive' : 'positive'}>
-                      {transaction.isVoided ? 'Voided' : 'Active'}
-                    </ThemedText>
-                  </View>
-                  {transaction.paymentMethod && (
-                    <View style={styles.detailRow}>
-                      <ThemedText type="small" themeColor="textSecondary">Payment method</ThemedText>
-                      <ThemedText type="smallBold">{transaction.paymentMethod}</ThemedText>
-                    </View>
-                  )}
-                </Card>
-
-                {!transaction.isVoided && (
-                  <Button
-                    label={isVoiding ? 'Voiding…' : 'Void expense'}
-                    variant="secondary"
-                    onPress={handleVoid}
-                    disabled={isVoiding}
-                  />
                 )}
-              </>
-            )}
-          </ScrollView>
-        </SafeAreaView>
+                {source && (
+                  <View style={styles.detailRow}>
+                    <ThemedText type="small" themeColor="textSecondary">Source</ThemedText>
+                    <ThemedText type="smallBold">{source.name}</ThemedText>
+                  </View>
+                )}
+                <View style={styles.detailRow}>
+                  <ThemedText type="small" themeColor="textSecondary">Direction</ThemedText>
+                  <ThemedText type="smallBold">{transaction.direction}</ThemedText>
+                </View>
+                <View style={styles.detailRow}>
+                  <ThemedText type="small" themeColor="textSecondary">Occurred at</ThemedText>
+                  <ThemedText type="smallBold">
+                    {formatIsoDateTime(transaction.occurredAt)}
+                  </ThemedText>
+                </View>
+                <View style={styles.detailRow}>
+                  <ThemedText type="small" themeColor="textSecondary">Status</ThemedText>
+                  <ThemedText type="smallBold" themeColor={transaction.isVoided ? 'destructive' : 'positive'}>
+                    {transaction.isVoided ? 'Voided' : 'Active'}
+                  </ThemedText>
+                </View>
+                {transaction.paymentMethod && (
+                  <View style={styles.detailRow}>
+                    <ThemedText type="small" themeColor="textSecondary">Payment method</ThemedText>
+                    <ThemedText type="smallBold">{transaction.paymentMethod}</ThemedText>
+                  </View>
+                )}
+              </Card>
+
+              {!transaction.isVoided && (
+                <Button
+                  label={isVoiding ? 'Voiding…' : 'Void expense'}
+                  variant="secondary"
+                  onPress={handleVoid}
+                  disabled={isVoiding}
+                />
+              )}
+            </>
+          )}
+        </ModalFormScaffold>
       )}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { width: '100%', maxWidth: 600, alignSelf: 'center', gap: Spacing.four, padding: Spacing.four, paddingBottom: Spacing.six },
-  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.two },
-  headerText: { flex: 1 },
-  closeButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: Radii.medium },
-  pressed: { opacity: 0.72 },
-  disabled: { opacity: 0.45 },
   messageCard: { gap: Spacing.three, alignItems: 'flex-start' },
   detailCard: { gap: Spacing.two },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.two, alignItems: 'center' },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
 });

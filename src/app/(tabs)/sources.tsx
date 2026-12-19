@@ -1,0 +1,576 @@
+import { useCallback, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { CashReconciliation } from '@/components/sources/cash-reconciliation';
+import { ReconciliationHistory } from '@/components/sources/reconciliation-history';
+import { SourceActionMenuModal } from '@/components/sources/source-action-menu-modal';
+import { SourceDetailModal } from '@/components/sources/source-detail-modal';
+import { SourceEditorForm } from '@/components/sources/source-editor-form';
+import { SourceListCard } from '@/components/sources/source-list-card';
+import { UpdateBalance } from '@/components/sources/update-balance';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { AppIcon } from '@/components/ui/app-icon';
+import { BreakdownBarChart } from '@/components/ui/breakdown-bar-chart';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
+import { TransferForm } from '@/components/transfers/transfer-form';
+import { Radii, Spacing } from '@/constants/theme';
+import { useAppPreferences } from '@/contexts/app-preferences-context';
+import { usePrivacy } from '@/contexts/privacy-context';
+import { useDatabase } from '@/database/database-provider';
+import {
+  createMoneySourceRepository,
+  type CreateMoneySource,
+  type MoneySource,
+  type SourceDetails,
+} from '@/database/repositories/money-sources';
+import { createSourceVisibilityRepository } from '@/database/repositories/source-visibility';
+import {
+  createTransactionRepository,
+  type TransactionLedgerEntry,
+} from '@/database/repositories/transactions';
+import {
+  calculateBalancesForSources,
+  calculateTrackedBalances,
+} from '@/domain/balance';
+import { buildBreakdownSegments } from '@/domain/chart-data';
+import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
+import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { useTheme } from '@/hooks/use-theme';
+
+export default function SourcesScreen() {
+  const theme = useTheme();
+  const reducedMotion = useReducedMotion();
+  const { defaultCurrency, dataRevision, notifyDataChanged } = useAppPreferences();
+  const { isPrivacyEnabled, formatAmount } = usePrivacy();
+  const client = useDatabase();
+  const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const sourceVisibilityRepository = useMemo(
+    () => createSourceVisibilityRepository(client),
+    [client],
+  );
+  const transactionRepository = useMemo(
+    () => createTransactionRepository(client),
+    [client],
+  );
+
+  const [sources, setSources] = useState<MoneySource[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [isAddVisible, setAddVisible] = useState(false);
+  const [menuSourceId, setMenuSourceId] = useState<string | null>(null);
+  const [editTargetId, setEditTargetId] = useState<string | null>(null);
+  const [detailTargetId, setDetailTargetId] = useState<string | null>(null);
+  const [transferInitialFromId, setTransferInitialFromId] = useState<
+    string | null | undefined
+  >(undefined);
+  const [confirmArchiveTarget, setConfirmArchiveTarget] = useState<MoneySource | null>(
+    null,
+  );
+  const [pendingArchiveId, setPendingArchiveId] = useState<string | null>(null);
+  const [pendingVisibilityId, setPendingVisibilityId] = useState<string | null>(null);
+  const [updateTargetId, setUpdateTargetId] = useState<string | null>(null);
+  const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
+
+  const loadSourcesData = useCallback(
+    (isCancelled?: () => boolean) => {
+      return Promise.all([
+        transactionRepository.listLedgerEntries(),
+        sourceRepository.list({ includeArchived: true }),
+        sourceVisibilityRepository.listHiddenIds(),
+      ])
+        .then(([entries, sourceList, hiddenList]) => {
+          if (isCancelled?.()) return;
+          setSources(sourceList);
+          setHiddenIds(hiddenList);
+          setLedgerEntries(entries);
+          setLoadError(null);
+        })
+        .catch((cause: unknown) => {
+          if (isCancelled?.()) return;
+          setLoadError(
+            cause instanceof Error ? cause.message : 'Unable to load money sources.',
+          );
+        })
+        .finally(() => {
+          if (!isCancelled?.()) setIsLoading(false);
+        });
+    },
+    [sourceRepository, sourceVisibilityRepository, transactionRepository],
+  );
+
+  useFocusAndRevisionReload(loadSourcesData, dataRevision);
+
+  const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+
+  const balances = useMemo(
+    () => calculateTrackedBalances(sources, ledgerEntries),
+    [sources, ledgerEntries],
+  );
+  const activeSources = useMemo(
+    () => sources.filter((source) => !source.isArchived),
+    [sources],
+  );
+  const visibleOverviewSources = useMemo(
+    () => activeSources.filter((source) => !hiddenSet.has(source.id)),
+    [activeSources, hiddenSet],
+  );
+  const activeBalances = useMemo(
+    () => calculateBalancesForSources(visibleOverviewSources, ledgerEntries),
+    [visibleOverviewSources, ledgerEntries],
+  );
+  const balanceById = useMemo(
+    () => new Map(balances.sources.map((balance) => [balance.sourceId, balance])),
+    [balances],
+  );
+  const menuTarget = useMemo(
+    () => sources.find((source) => source.id === menuSourceId) ?? null,
+    [sources, menuSourceId],
+  );
+  const detailTarget = useMemo(
+    () => sources.find((source) => source.id === detailTargetId) ?? null,
+    [sources, detailTargetId],
+  );
+  const editTarget = useMemo(
+    () => sources.find((source) => source.id === editTargetId) ?? null,
+    [sources, editTargetId],
+  );
+  const updateTarget = useMemo(
+    () => sources.find((source) => source.id === updateTargetId) ?? null,
+    [sources, updateTargetId],
+  );
+  const historyTarget = useMemo(
+    () => sources.find((source) => source.id === historyTargetId) ?? null,
+    [sources, historyTargetId],
+  );
+  const visibleRows = showArchived ? sources : activeSources;
+  const hasArchived = sources.some((source) => source.isArchived);
+  const canTransfer = activeSources.length >= 2;
+  const chartCurrency = visibleOverviewSources[0]?.currencyCode ?? defaultCurrency;
+  const typeMixChart = useMemo(
+    () =>
+      buildBreakdownSegments(
+        visibleOverviewSources
+          .filter((source) => source.currencyCode === chartCurrency)
+          .map((source) => ({
+            id: source.type,
+            label: SOURCE_TYPE_LABELS[source.type],
+            valueMinor:
+              balanceById.get(source.id)?.balanceMinor ?? source.openingBalanceMinor,
+          })),
+        { maxSegments: 3 },
+      ),
+    [visibleOverviewSources, balanceById, chartCurrency],
+  );
+
+  function refresh(notify = false) {
+    setIsLoading(true);
+    setLoadError(null);
+    if (notify) notifyDataChanged();
+    void loadSourcesData();
+  }
+
+  async function handleToggleHide(source: MoneySource) {
+    if (pendingVisibilityId) return;
+    setPendingVisibilityId(source.id);
+    setActionError(null);
+    try {
+      const nextHidden = !hiddenSet.has(source.id);
+      const updated = await sourceVisibilityRepository.setHidden(source.id, nextHidden);
+      setHiddenIds(updated);
+      notifyDataChanged();
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to update source visibility.',
+      );
+    } finally {
+      setPendingVisibilityId(null);
+    }
+  }
+
+  async function handleConfirmArchive() {
+    if (!confirmArchiveTarget || pendingArchiveId) return;
+    const id = confirmArchiveTarget.id;
+    setPendingArchiveId(id);
+    setActionError(null);
+    try {
+      await sourceRepository.archive(id);
+      setConfirmArchiveTarget(null);
+      refresh(true);
+    } catch (cause) {
+      setConfirmArchiveTarget(null);
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to archive this source.',
+      );
+    } finally {
+      setPendingArchiveId(null);
+    }
+  }
+
+  async function handleCreate(input: CreateMoneySource) {
+    await sourceRepository.create(input);
+    refresh(true);
+  }
+
+  async function handleUpdate(id: string, input: SourceDetails) {
+    await sourceRepository.updateDetails(id, input);
+    refresh(true);
+  }
+
+  return (
+    <ThemedView style={styles.screen}>
+      <SafeAreaView edges={['left', 'right']} style={styles.screen}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.headerRow}>
+            <View style={styles.headerText}>
+              <ThemedText type="title">Sources</ThemedText>
+            </View>
+            <Pressable
+              onPress={() => setAddVisible(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Add money source"
+              style={({ pressed }) => [
+                styles.topAddButton,
+                { backgroundColor: theme.primary },
+                pressed && styles.pressed,
+              ]}>
+              <AppIcon name="add" size={16} colorKey="primaryForeground" />
+              <ThemedText type="smallBold" themeColor="primaryForeground">
+                Add
+              </ThemedText>
+            </Pressable>
+          </View>
+
+          {isLoading && sources.length === 0 ? (
+            <LoadingCard message="Loading money sources…" />
+          ) : loadError ? (
+            <ErrorCard message={loadError} onAction={() => refresh()} />
+          ) : (
+            <>
+              {typeMixChart.segments.length > 0 && (
+                <BreakdownBarChart
+                  title="Allocation by source type"
+                  subtitle={
+                    activeBalances.totals.length > 1 ? chartCurrency : undefined
+                  }
+                  segments={typeMixChart.segments}
+                  currencyCode={chartCurrency}
+                />
+              )}
+
+              {activeBalances.totals.length > 0 && (
+                <View style={[styles.totalStrip, { borderBottomColor: theme.border }]}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Total amount
+                  </ThemedText>
+                  <View style={styles.totalAmountsCol}>
+                    {activeBalances.totals.map((total) => (
+                      <ThemedText
+                        key={total.currencyCode}
+                        type="heading"
+                        style={styles.tabularAmount}
+                        accessibilityLabel={
+                          isPrivacyEnabled ? 'Amount hidden' : undefined
+                        }>
+                        {formatAmount(total.totalMinor, total.currencyCode)}
+                      </ThemedText>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {(canTransfer || hasArchived) && (
+                <View style={styles.utilityRow}>
+                  {canTransfer && (
+                    <Pressable
+                      onPress={() => setTransferInitialFromId(null)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.utilityPill,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: theme.border,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <AppIcon name="transfer" size={14} colorKey="primary" />
+                      <ThemedText type="smallBold" themeColor="primary">
+                        Transfer
+                      </ThemedText>
+                    </Pressable>
+                  )}
+                  {hasArchived && (
+                    <Pressable
+                      onPress={() => setShowArchived((value) => !value)}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
+                      <ThemedText type="smallBold" themeColor="primary">
+                        {showArchived ? 'Hide archived' : 'Show archived'}
+                      </ThemedText>
+                    </Pressable>
+                  )}
+                </View>
+              )}
+
+              {actionError && (
+                <ThemedText themeColor="destructive" accessibilityRole="alert">
+                  {actionError}
+                </ThemedText>
+              )}
+
+              {visibleRows.length === 0 ? (
+                <EmptyState
+                  title="No sources yet"
+                  description="Tap + Add above to track a bank account, cash, or wallet."
+                />
+              ) : (
+                <SourceListCard
+                  sources={visibleRows}
+                  balanceById={balanceById}
+                  hiddenIds={hiddenSet}
+                  onOpenDetail={setDetailTargetId}
+                  onOpenMenu={setMenuSourceId}
+                />
+              )}
+            </>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+
+      <SourceActionMenuModal
+        target={menuTarget}
+        isHidden={menuTarget ? hiddenSet.has(menuTarget.id) : false}
+        isArchiving={menuTarget !== null && pendingArchiveId === menuTarget.id}
+        onClose={() => setMenuSourceId(null)}
+        onUpdateBalance={setUpdateTargetId}
+        onEdit={setEditTargetId}
+        onHistory={setHistoryTargetId}
+        onToggleHide={(source) => {
+          void handleToggleHide(source);
+        }}
+        onRequestArchive={setConfirmArchiveTarget}
+      />
+
+      <ConfirmDialog
+        visible={confirmArchiveTarget !== null}
+        title="Archive money source?"
+        message={
+          confirmArchiveTarget
+            ? `Archive "${confirmArchiveTarget.name}"? Past transactions stay in your history, and it will be hidden from new expenses and transfers.`
+            : ''
+        }
+        confirmLabel={pendingArchiveId ? 'Archiving…' : 'Archive'}
+        busy={pendingArchiveId !== null}
+        onCancel={() => setConfirmArchiveTarget(null)}
+        onConfirm={() => {
+          void handleConfirmArchive();
+        }}
+      />
+
+      <Modal
+        visible={detailTarget !== null}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setDetailTargetId(null)}>
+        {detailTarget && (
+          <SourceDetailModal
+            source={detailTarget}
+            balanceMinor={
+              balanceById.get(detailTarget.id)?.balanceMinor ??
+              detailTarget.openingBalanceMinor
+            }
+            canTransfer={canTransfer}
+            onClose={() => setDetailTargetId(null)}
+            onEdit={() => {
+              const id = detailTarget.id;
+              setDetailTargetId(null);
+              setEditTargetId(id);
+            }}
+            onUpdateBalance={() => {
+              const id = detailTarget.id;
+              setDetailTargetId(null);
+              setUpdateTargetId(id);
+            }}
+            onTransfer={() => {
+              const id = detailTarget.id;
+              setDetailTargetId(null);
+              setTransferInitialFromId(id);
+            }}
+            onHistory={() => {
+              const id = detailTarget.id;
+              setDetailTargetId(null);
+              setHistoryTargetId(id);
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        visible={isAddVisible}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setAddVisible(false)}>
+        {isAddVisible && (
+          <SourceEditorForm
+            mode="create"
+            onClose={() => setAddVisible(false)}
+            onCreate={handleCreate}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        visible={editTarget !== null}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setEditTargetId(null)}>
+        {editTarget && (
+          <SourceEditorForm
+            mode="edit"
+            source={editTarget}
+            onClose={() => setEditTargetId(null)}
+            onUpdate={(details) => handleUpdate(editTarget.id, details)}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        visible={transferInitialFromId !== undefined}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setTransferInitialFromId(undefined)}>
+        {transferInitialFromId !== undefined && (
+          <TransferForm
+            initialFromId={transferInitialFromId}
+            onClose={() => setTransferInitialFromId(undefined)}
+            onSaved={() => {
+              setTransferInitialFromId(undefined);
+              refresh(true);
+            }}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        visible={updateTarget !== null}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setUpdateTargetId(null)}>
+        {updateTarget && updateTarget.type === 'cash' ? (
+          <CashReconciliation
+            sourceId={updateTarget.id}
+            sourceName={updateTarget.name}
+            currencyCode={updateTarget.currencyCode}
+            balanceMinor={
+              balanceById.get(updateTarget.id)?.balanceMinor ??
+              updateTarget.openingBalanceMinor
+            }
+            onClose={() => setUpdateTargetId(null)}
+            onSaved={() => {
+              setUpdateTargetId(null);
+              refresh(true);
+            }}
+          />
+        ) : updateTarget ? (
+          <UpdateBalance
+            sourceId={updateTarget.id}
+            sourceName={updateTarget.name}
+            currencyCode={updateTarget.currencyCode}
+            balanceMinor={
+              balanceById.get(updateTarget.id)?.balanceMinor ??
+              updateTarget.openingBalanceMinor
+            }
+            onClose={() => setUpdateTargetId(null)}
+            onSaved={() => {
+              setUpdateTargetId(null);
+              refresh(true);
+            }}
+          />
+        ) : null}
+      </Modal>
+
+      <Modal
+        visible={historyTarget !== null}
+        animationType={reducedMotion ? 'none' : 'slide'}
+        presentationStyle="pageSheet"
+        onRequestClose={() => setHistoryTargetId(null)}>
+        {historyTarget && (
+          <ReconciliationHistory
+            sourceId={historyTarget.id}
+            sourceName={historyTarget.name}
+            currencyCode={historyTarget.currencyCode}
+            onClose={() => setHistoryTargetId(null)}
+          />
+        )}
+      </Modal>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    gap: Spacing.three,
+    padding: Spacing.three,
+    paddingBottom: Spacing.six,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  headerText: { flex: 1, minWidth: 0 },
+  topAddButton: {
+    minHeight: 44,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radii.small,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  totalStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingBottom: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  totalAmountsCol: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  utilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+  },
+  utilityPill: {
+    minHeight: 44,
+    paddingHorizontal: Spacing.three,
+    borderRadius: Radii.small,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  toggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.one },
+  pressed: { opacity: 0.72 },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
+});

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, TextInput, type TextInputProps } from 'react-native';
 
-import { Radii, Spacing } from '@/constants/theme';
+import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export function Input({ style, onFocus, onBlur, ...props }: TextInputProps) {
@@ -36,6 +36,7 @@ export function Input({ style, onFocus, onBlur, ...props }: TextInputProps) {
 
 const styles = StyleSheet.create({
   input: {
+    fontFamily: FontFamilies.medium,
     minHeight: 48,
     borderWidth: 1,
     borderRadius: Radii.medium,

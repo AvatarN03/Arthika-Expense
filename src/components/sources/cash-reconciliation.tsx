@@ -9,19 +9,13 @@
  * The denomination helper is display-only — only the final total is persisted.
  */
 import { useMemo, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { ModalFormScaffold } from '@/components/ui/modal-sheet';
 import { Radii, Spacing } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
@@ -143,220 +137,176 @@ export function CashReconciliation({
   }
 
   return (
-    <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
-        style={styles.keyboardView}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ModalFormScaffold
+      title="Count your cash"
+      subtitle={sourceName}
+      onClose={onClose}
+      closeDisabled={isSaving}>
+      {/* ── Tracked balance ── */}
+      <Card style={styles.summaryCard}>
+        <ThemedText type="small" themeColor="textSecondary">Currently tracked</ThemedText>
+        <ThemedText
+          type="title"
+          style={styles.tabularAmount}
+          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+          {trackedBalance}
+        </ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          Physical cash in {sourceName} according to your records.
+        </ThemedText>
+      </Card>
 
-          {/* ── Header ── */}
-          <View style={styles.header}>
-            <View style={styles.headerText}>
-              <ThemedText type="heading">Count your cash</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {sourceName}
-              </ThemedText>
+      {/* ── Denomination helper ── */}
+      <View style={styles.fieldGroup}>
+        <Pressable
+          onPress={() => setShowDenomHelper((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={showDenomHelper ? 'Hide denomination helper' : 'Show denomination helper'}
+          style={({ pressed }) => [styles.helperToggle, pressed && styles.pressed]}>
+          <AppIcon
+            name={showDenomHelper ? 'chevron-down' : 'chevron-right'}
+            size={14}
+            colorKey="primary"
+          />
+          <ThemedText type="label" themeColor="primary">
+            {showDenomHelper ? 'Hide denomination helper' : 'Count by denomination'}
+          </ThemedText>
+        </Pressable>
+
+        {showDenomHelper && (
+          <Card style={styles.denomCard}>
+            <View style={styles.denomGrid}>
+              {DENOMINATIONS.map((face) => (
+                <View key={face} style={styles.denomRow}>
+                  <ThemedText type="small" style={styles.denomLabel}>
+                    {`${currencySymbol}${face} ×`}
+                  </ThemedText>
+                  <Input
+                    value={denom[face]}
+                    onChangeText={(value) => handleDenomChange(face, value)}
+                    editable={!isSaving}
+                    keyboardType="number-pad"
+                    placeholder="0"
+                    accessibilityLabel={`Count of ${face} denomination`}
+                    style={styles.denomInput}
+                  />
+                </View>
+              ))}
             </View>
             <Pressable
-              onPress={onClose}
+              onPress={clearDenomHelper}
               disabled={isSaving}
               accessibilityRole="button"
-              accessibilityLabel="Close"
-              style={({ pressed }) => [
-                styles.closeButton,
-                { backgroundColor: theme.backgroundElement },
-                pressed && styles.pressed,
-                isSaving && styles.disabled,
-              ]}>
-              <ThemedText type="heading" themeColor="textSecondary">×</ThemedText>
+              style={({ pressed }) => [styles.clearButton, pressed && styles.pressed, isSaving && styles.disabled]}>
+              <ThemedText type="small" themeColor="textSecondary">Clear counts</ThemedText>
             </Pressable>
-          </View>
-
-          {/* ── Tracked balance ── */}
-          <Card style={styles.summaryCard}>
-            <ThemedText type="small" themeColor="textSecondary">Currently tracked</ThemedText>
-            <ThemedText
-              type="title"
-              accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-              {trackedBalance}
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              Physical cash in {sourceName} according to your records.
-            </ThemedText>
           </Card>
+        )}
+      </View>
 
-          {/* ── Denomination helper ── */}
-          <View style={styles.fieldGroup}>
-            <Pressable
-              onPress={() => setShowDenomHelper((v) => !v)}
-              accessibilityRole="button"
-              accessibilityLabel={showDenomHelper ? 'Hide denomination helper' : 'Show denomination helper'}
-              style={({ pressed }) => [styles.helperToggle, pressed && styles.pressed]}>
-              <ThemedText type="label" themeColor="primary">
-                {showDenomHelper ? '▾ Hide denomination helper' : '▸ Count by denomination'}
-              </ThemedText>
-            </Pressable>
-
-            {showDenomHelper && (
-              <Card style={styles.denomCard}>
-                <View style={styles.denomGrid}>
-                  {DENOMINATIONS.map((face) => (
-                    <View key={face} style={styles.denomRow}>
-                      <ThemedText type="small" style={styles.denomLabel}>
-                        {`${currencySymbol}${face} ×`}
-                      </ThemedText>
-                      <Input
-                        value={denom[face]}
-                        onChangeText={(value) => handleDenomChange(face, value)}
-                        editable={!isSaving}
-                        keyboardType="number-pad"
-                        placeholder="0"
-                        placeholderTextColor={theme.textSecondary}
-                        accessibilityLabel={`Count of ${face} denomination`}
-                        style={styles.denomInput}
-                      />
-                    </View>
-                  ))}
-                </View>
-                <Pressable
-                  onPress={clearDenomHelper}
-                  disabled={isSaving}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.clearButton, pressed && styles.pressed, isSaving && styles.disabled]}>
-                  <ThemedText type="small" themeColor="textSecondary">Clear counts</ThemedText>
-                </Pressable>
-              </Card>
-            )}
-          </View>
-
-          {/* ── Cash on hand input ── */}
-          <View style={styles.fieldGroup}>
-            <ThemedText type="label">Cash on hand</ThemedText>
-            <Input
-              value={cashOnHand}
-              onChangeText={(value) => {
-                setCashOnHand(value);
-                setError(null);
-                setSaved(false);
-              }}
-              editable={!isSaving}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              placeholderTextColor={theme.textSecondary}
-              accessibilityLabel="Cash on hand"
-              style={styles.input}
-            />
-            <ThemedText type="small" themeColor="textSecondary">
-              The total you count in {sourceName} right now.
-              {showDenomHelper ? ' Updated automatically from denomination counts above.' : ''}
+      {/* ── Cash on hand input ── */}
+      <View style={styles.fieldGroup}>
+        <ThemedText type="label">Cash on hand</ThemedText>
+        <Input
+          value={cashOnHand}
+          onChangeText={(value) => {
+            setCashOnHand(value);
+            setError(null);
+            setSaved(false);
+          }}
+          editable={!isSaving}
+          keyboardType="decimal-pad"
+          placeholder="0.00"
+          accessibilityLabel="Cash on hand"
+        />
+        <ThemedText type="small" themeColor="textSecondary">
+          The total you count in {sourceName} right now.
+          {showDenomHelper ? ' Updated automatically from denomination counts above.' : ''}
+        </ThemedText>
+        {previewDiffMinor !== null && (
+          <View
+            style={[
+              styles.diffPreview,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}>
+            <ThemedText type="label" themeColor="textSecondary">
+              Difference preview
             </ThemedText>
-            {previewDiffMinor !== null && (
-              <View
-                style={[
-                  styles.diffPreview,
-                  { backgroundColor: theme.surface, borderColor: theme.border },
-                ]}>
-                <ThemedText type="label" themeColor="textSecondary">
-                  Difference preview
-                </ThemedText>
-                <ThemedText
-                  type="smallBold"
-                  themeColor={
-                    previewDiffMinor > 0
-                      ? 'positive'
-                      : previewDiffMinor < 0
-                        ? 'destructive'
-                        : 'textSecondary'
-                  }
-                  style={styles.tabularAmount}
-                  accessibilityLabel={isPrivacyEnabled ? 'Difference hidden' : undefined}>
-                  {previewDiffMinor === 0
-                    ? 'Matches tracked cash'
-                    : `${formatSignedAmount(
-                        Math.abs(previewDiffMinor),
-                        currencyCode,
-                        previewDiffMinor > 0 ? '+' : '−',
-                      )} (${previewDiffMinor > 0 ? 'credit' : 'debit'})`}
-                </ThemedText>
-              </View>
-            )}
+            <ThemedText
+              type="smallBold"
+              themeColor={
+                previewDiffMinor > 0
+                  ? 'positive'
+                  : previewDiffMinor < 0
+                    ? 'destructive'
+                    : 'textSecondary'
+              }
+              style={styles.tabularAmount}
+              accessibilityLabel={isPrivacyEnabled ? 'Difference hidden' : undefined}>
+              {previewDiffMinor === 0
+                ? 'Matches tracked cash'
+                : `${formatSignedAmount(
+                    Math.abs(previewDiffMinor),
+                    currencyCode,
+                    previewDiffMinor > 0 ? '+' : '−',
+                  )} (${previewDiffMinor > 0 ? 'credit' : 'debit'})`}
+            </ThemedText>
           </View>
+        )}
+      </View>
 
-          {/* ── Reason ── */}
-          <View style={styles.fieldGroup}>
-            <ThemedText type="label">Note (optional)</ThemedText>
-            <Input
-              value={reason}
-              onChangeText={(value) => { setReason(value); setError(null); setSaved(false); }}
-              editable={!isSaving}
-              placeholder="Any note about this count?"
-              placeholderTextColor={theme.textSecondary}
-              accessibilityLabel="Cash count note"
-            />
-          </View>
+      {/* ── Reason ── */}
+      <View style={styles.fieldGroup}>
+        <ThemedText type="label">Note (optional)</ThemedText>
+        <Input
+          value={reason}
+          onChangeText={(value) => { setReason(value); setError(null); setSaved(false); }}
+          editable={!isSaving}
+          placeholder="Any note about this count?"
+          accessibilityLabel="Cash count note"
+        />
+      </View>
 
-          {/* ── Feedback ── */}
-          {error && (
-            <ThemedText themeColor="destructive" accessibilityRole="alert">{error}</ThemedText>
-          )}
-          {saved && (
-            <ThemedText themeColor="positive" accessibilityRole="alert">Cash count saved.</ThemedText>
-          )}
+      {/* ── Feedback ── */}
+      {error && (
+        <ThemedText themeColor="destructive" accessibilityRole="alert">{error}</ThemedText>
+      )}
+      {saved && (
+        <ThemedText themeColor="positive" accessibilityRole="alert">Cash count saved.</ThemedText>
+      )}
 
-          <Button
-            label={isSaving ? 'Saving…' : saved ? 'Saved' : 'Save cash count'}
-            onPress={handleSave}
-            disabled={isSaving || saved}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      <Button
+        label={isSaving ? 'Saving…' : saved ? 'Saved' : 'Save cash count'}
+        onPress={handleSave}
+        disabled={isSaving || saved}
+      />
+    </ModalFormScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  keyboardView: { flex: 1 },
-  content: {
-    width: '100%',
-    maxWidth: 600,
-    alignSelf: 'center',
-    gap: Spacing.three,
-    padding: Spacing.three,
-    paddingBottom: Spacing.six,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  headerText: { flex: 1 },
-  closeButton: {
-    minWidth: 42,
-    minHeight: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: Radii.small,
-  },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
-  summaryCard: { borderRadius: Radii.small, padding: Spacing.three, gap: Spacing.one },
+  summaryCard: { gap: Spacing.one },
   fieldGroup: { gap: Spacing.two },
-  input: { minHeight: 46, borderWidth: 1, borderRadius: Radii.small, paddingHorizontal: Spacing.three },
   diffPreview: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.two,
     borderWidth: 1,
-    borderRadius: Radii.small,
+    borderRadius: Radii.medium,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
   },
   tabularAmount: { fontVariant: ['tabular-nums'] },
-  helperToggle: { minHeight: 40, justifyContent: 'center' },
-  denomCard: { borderRadius: Radii.small, gap: Spacing.two },
+  helperToggle: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+  },
+  denomCard: { gap: Spacing.two },
   denomGrid: { gap: Spacing.two },
   denomRow: {
     flexDirection: 'row',
@@ -366,13 +316,11 @@ const styles = StyleSheet.create({
   denomLabel: {
     width: 68,
     textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   denomInput: {
     flex: 1,
     minHeight: 42,
-    borderWidth: 1,
-    borderRadius: Radii.small,
-    paddingHorizontal: Spacing.two,
   },
   clearButton: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center' },
 });

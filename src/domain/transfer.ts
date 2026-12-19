@@ -9,6 +9,11 @@
  * returned together so Phase 5.2 can persist them atomically.
  */
 
+import {
+  normalizeIsoInstant,
+  normalizePositiveAmount,
+  normalizeRequiredText,
+} from '../lib/validation';
 import type { BalanceLedgerEntry } from './balance';
 
 export type TransferInput = {
@@ -32,40 +37,6 @@ export type TransferEffects = {
   credit: BalanceLedgerEntry;
 };
 
-function normalizeRequiredText(value: string, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
-    throw new Error(`${label} is required and cannot contain null characters.`);
-  }
-  return value.trim();
-}
-
-function normalizeAmount(value: number): number {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error('Transfer amount must be a positive safe integer in minor units.');
-  }
-  return value;
-}
-
-function normalizeInstant(value: string): string {
-  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
-    throw new Error('Transfer time must be an ISO timestamp with a timezone.');
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error('Transfer time must be a valid ISO timestamp.');
-  }
-  const canonical = parsed.toISOString();
-  if (canonical.length !== 24) {
-    throw new Error('Transfer time is outside the supported date range.');
-  }
-  return canonical;
-}
-
-/**
- * Validates and normalizes a user-supplied transfer. Returns the exact values
- * a repository should persist, or throws a descriptive error for the first
- * invalid field.
- */
 export function validateTransfer(input: TransferInput): NormalizedTransfer {
   const fromSourceId = normalizeRequiredText(input.fromSourceId, 'Source');
   const toSourceId = normalizeRequiredText(input.toSourceId, 'Destination');
@@ -75,8 +46,8 @@ export function validateTransfer(input: TransferInput): NormalizedTransfer {
   return {
     fromSourceId,
     toSourceId,
-    amountMinor: normalizeAmount(input.amountMinor),
-    occurredAt: normalizeInstant(input.occurredAt),
+    amountMinor: normalizePositiveAmount(input.amountMinor, 'Transfer amount'),
+    occurredAt: normalizeIsoInstant(input.occurredAt, 'Transfer time'),
   };
 }
 

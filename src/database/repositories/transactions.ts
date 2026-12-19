@@ -1,6 +1,12 @@
 import { buildVoidCorrection } from '../../domain/correction';
 import { validateExpense } from '../../domain/expense';
 import { transferLedgerEffects, validateTransfer } from '../../domain/transfer';
+import {
+  normalizeIsoInstant,
+  normalizeOptionalText,
+  normalizePositiveAmount,
+  normalizeRequiredText,
+} from '../../lib/validation';
 import type { DatabaseClient, DatabaseSession } from '../client';
 
 export type TransactionType = 'expense' | 'transfer' | 'adjustment';
@@ -151,29 +157,6 @@ function fromRow(row: TransactionRow): Transaction {
   };
 }
 
-function normalizeRequiredText(value: string, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
-    throw new Error(`${label} is required and cannot contain null characters.`);
-  }
-  return value.trim();
-}
-
-function normalizeOptionalText(value: string | null | undefined, label: string): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== 'string' || value.includes('\0')) {
-    throw new Error(`${label} cannot contain null characters.`);
-  }
-  if (value.trim() === '') return null;
-  return value.trim();
-}
-
-function normalizeAmount(value: number): number {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error('Transaction amount must be a positive safe integer in minor units.');
-  }
-  return value;
-}
-
 function normalizeOccurrenceNumber(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new Error('EMI occurrence number must be a positive safe integer.');
@@ -181,26 +164,11 @@ function normalizeOccurrenceNumber(value: number): number {
   return value;
 }
 
-function normalizeInstant(value: string): string {
-  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
-    throw new Error('Transaction time must be an ISO timestamp with a timezone.');
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error('Transaction time must be a valid ISO timestamp.');
-  }
-  const canonical = parsed.toISOString();
-  if (canonical.length !== 24) {
-    throw new Error('Transaction time is outside the supported date range.');
-  }
-  return canonical;
-}
-
 function normalizeBase(input: BaseCreateTransaction) {
   return {
-    amountMinor: normalizeAmount(input.amountMinor),
+    amountMinor: normalizePositiveAmount(input.amountMinor, 'Transaction amount'),
     sourceId: normalizeRequiredText(input.sourceId, 'Source ID'),
-    occurredAt: normalizeInstant(input.occurredAt),
+    occurredAt: normalizeIsoInstant(input.occurredAt, 'Transaction time'),
   };
 }
 
@@ -253,7 +221,7 @@ async function insert(
   });
 }
 
-/** Immutable transaction records; correction/void policy is deliberately deferred. */
+/** Ledger write and query repository enforcing domain invariants and void-and-reverse history. */
 export function createTransactionRepository(client: DatabaseClient) {
   return {
     createExpense(input: CreateExpense): Promise<Transaction> {
@@ -355,8 +323,8 @@ export function createTransactionRepository(client: DatabaseClient) {
       transaction: Transaction;
     }> {
       const normalizedOccurrenceNumber = normalizeOccurrenceNumber(input.occurrenceNumber);
-      const normalizedAmountMinor = normalizeAmount(input.amountMinor);
-      const occurredAt = normalizeInstant(input.occurredAt);
+      const normalizedAmountMinor = normalizePositiveAmount(input.amountMinor, 'Transaction amount');
+      const occurredAt = normalizeIsoInstant(input.occurredAt, 'Transaction time');
       const description = normalizeOptionalText(input.description, 'Description');
 
       return client.transaction(async (session) => {
@@ -556,11 +524,11 @@ export function createTransactionRepository(client: DatabaseClient) {
       const parameters: (string | number)[] = [];
       if (options.fromIso !== undefined) {
         conditions.push('occurred_at >= ?');
-        parameters.push(normalizeInstant(options.fromIso));
+        parameters.push(normalizeIsoInstant(options.fromIso, 'Transaction time'));
       }
       if (options.toIso !== undefined) {
         conditions.push('occurred_at < ?');
-        parameters.push(normalizeInstant(options.toIso));
+        parameters.push(normalizeIsoInstant(options.toIso, 'Transaction time'));
       }
       if (options.sourceId !== undefined) {
         conditions.push('source_id = ?');

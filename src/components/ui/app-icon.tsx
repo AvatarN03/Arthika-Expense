@@ -28,6 +28,12 @@ export type AppIconName =
   | 'settings'
   | 'chevron-left'
   | 'chevron-right'
+  | 'chevron-down'
+  | 'chevron-up'
+  | 'arrow-right'
+  | 'close'
+  | 'backspace'
+  | 'info'
   | 'chart'
   | 'category'
   | 'more';
@@ -36,7 +42,7 @@ const ICON_MAP = {
   home: { ios: 'house', android: 'home', web: 'home', glyph: 'H' },
   list: { ios: 'list.bullet', android: 'list', web: 'list', glyph: '≡' },
   bank: { ios: 'building.columns', android: 'account_balance', web: 'account_balance', glyph: 'B' },
-  cash: { ios: 'banknote', android: 'payments', web: 'payments', glyph: '₹' },
+  cash: { ios: 'banknote', android: 'payments', web: 'payments', glyph: '¤' },
   wallet: { ios: 'wallet.bifold', android: 'account_balance_wallet', web: 'account_balance_wallet', glyph: 'W' },
   expense: { ios: 'arrow.up.right', android: 'north_east', web: 'north_east', glyph: '↗' },
   transfer: { ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz', glyph: '⇄' },
@@ -54,6 +60,12 @@ const ICON_MAP = {
   settings: { ios: 'gearshape', android: 'settings', web: 'settings', glyph: 'S' },
   'chevron-left': { ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left', glyph: '‹' },
   'chevron-right': { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right', glyph: '›' },
+  'chevron-down': { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down', glyph: '▾' },
+  'chevron-up': { ios: 'chevron.up', android: 'keyboard_arrow_up', web: 'keyboard_arrow_up', glyph: '▴' },
+  'arrow-right': { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward', glyph: '→' },
+  close: { ios: 'xmark', android: 'close', web: 'close', glyph: '×' },
+  backspace: { ios: 'delete.left', android: 'backspace', web: 'backspace', glyph: '⌫' },
+  info: { ios: 'info.circle', android: 'info', web: 'info', glyph: 'i' },
   chart: { ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart', glyph: '▊' },
   category: { ios: 'tag', android: 'label', web: 'label', glyph: '#' },
   more: { ios: 'ellipsis', android: 'more_vert', web: 'more_vert', glyph: '⋮' },

@@ -4,6 +4,11 @@
  */
 
 import type { Transaction, TransactionType } from '../database/repositories/transactions';
+import {
+  localTodayYyyyMmDd,
+  parseValidYyyyMmDd,
+  shiftLocalDateYyyyMmDd,
+} from '../lib/date';
 import { localMonthBounds } from './spending-summary';
 
 export const ACTIVITY_DATE_PRESETS = ['all', 'this-month', '7d', '30d', 'custom'] as const;
@@ -40,23 +45,6 @@ export type ActivityPeriodSummary = {
   adjustmentCount: number;
   recordCount: number;
 };
-
-function parseValidYyyyMmDd(value: string): { year: number; month: number; day: number } | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const utc = new Date(Date.UTC(year, month - 1, day));
-  if (
-    utc.getUTCFullYear() !== year ||
-    utc.getUTCMonth() !== month - 1 ||
-    utc.getUTCDate() !== day
-  ) {
-    return null;
-  }
-  return { year, month, day };
-}
 
 /**
  * Converts a date preset (or custom `YYYY-MM-DD` start/end dates) into
@@ -185,6 +173,34 @@ export function filterActivityTransactions(
 }
 
 /**
+ * Collapses paired debit+credit transfer legs with the same `transferId` into a single
+ * logical entry (preferring the debit leg) when both legs appear in `transactions`.
+ * When filtered to a single source, the matching leg is preserved as-is.
+ */
+export function collapsePairedTransfers(
+  transactions: readonly Transaction[],
+): Transaction[] {
+  const seenTransfers = new Map<string, number>();
+  const result: Transaction[] = [];
+
+  for (const tx of transactions) {
+    if (tx.type !== 'transfer' || !tx.transferId) {
+      result.push(tx);
+      continue;
+    }
+    const existingIndex = seenTransfers.get(tx.transferId);
+    if (existingIndex === undefined) {
+      seenTransfers.set(tx.transferId, result.length);
+      result.push(tx);
+    } else if (result[existingIndex].direction !== 'debit' && tx.direction === 'debit') {
+      result[existingIndex] = tx;
+    }
+  }
+
+  return result;
+}
+
+/**
  * Summarizes matching activity rows into per-currency expense totals (excluding
  * voided expenses, transfers, and adjustments) and logical activity counts.
  */
@@ -234,4 +250,61 @@ export function summarizeActivityTransactions(
     adjustmentCount,
     recordCount: transactions.length,
   };
+}
+
+export type ActivityDateSection = {
+  key: string;
+  title: string;
+  data: Transaction[];
+};
+
+/**
+ * Groups ordered activity transactions into local-calendar day sections
+ * (`Today`, `Yesterday`, or formatted date) while preserving list order.
+ */
+export function groupTransactionsByDate(
+  transactions: readonly Transaction[],
+  referenceDate: Date = new Date(),
+): ActivityDateSection[] {
+  const todayKey = localTodayYyyyMmDd(referenceDate);
+  const yesterdayKey = shiftLocalDateYyyyMmDd(-1, referenceDate);
+  const refYear = referenceDate.getFullYear();
+
+  const sections = new Map<string, ActivityDateSection>();
+
+  for (const tx of transactions) {
+    const occurred = new Date(tx.occurredAt);
+    const isValid = !Number.isNaN(occurred.getTime());
+    const dateKey = isValid ? localTodayYyyyMmDd(occurred) : 'unknown';
+
+    let section = sections.get(dateKey);
+    if (!section) {
+      let title = 'Other';
+      if (isValid) {
+        if (dateKey === todayKey) {
+          title = 'Today';
+        } else if (dateKey === yesterdayKey) {
+          title = 'Yesterday';
+        } else if (occurred.getFullYear() === refYear) {
+          title = occurred.toLocaleDateString(undefined, {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+          });
+        } else {
+          title = occurred.toLocaleDateString(undefined, {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          });
+        }
+      }
+      section = { key: dateKey, title, data: [] };
+      sections.set(dateKey, section);
+    }
+
+    section.data.push(tx);
+  }
+
+  return Array.from(sections.values());
 }

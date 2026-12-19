@@ -31,7 +31,7 @@ export function Card({ style, variant = 'default', ...props }: CardProps) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radii.large,
+    borderRadius: Radii.medium,
     padding: Spacing.three,
     gap: Spacing.two,
   },

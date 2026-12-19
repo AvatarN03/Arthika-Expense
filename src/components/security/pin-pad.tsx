@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { AppIcon } from '@/components/ui/app-icon';
 import { Radii, Spacing } from '@/constants/theme';
 import type { PinLength } from '@/domain/app-lock';
 import { useTheme } from '@/hooks/use-theme';
@@ -112,9 +113,7 @@ export function PinPad({
                       pressed && !backDisabled && styles.pressed,
                       backDisabled && styles.disabled,
                     ]}>
-                    <ThemedText type="heading" themeColor="textSecondary">
-                      ⌫
-                    </ThemedText>
+                    <AppIcon name="backspace" size={20} colorKey="textSecondary" />
                   </Pressable>
                 );
               }

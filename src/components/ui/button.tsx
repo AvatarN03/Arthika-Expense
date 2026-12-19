@@ -7,11 +7,23 @@ import { ThemedText } from '../themed-text';
 
 type ButtonProps = PressableProps & {
   label: string;
-  variant?: 'primary' | 'secondary' | 'ghost';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'destructive';
 };
 
 export function Button({ label, variant = 'primary', style, disabled, accessibilityState, ...props }: ButtonProps) {
   const theme = useTheme();
+  const backgroundColor =
+    variant === 'primary'
+      ? theme.primary
+      : variant === 'destructive'
+        ? theme.destructive
+        : 'transparent';
+  const labelColor =
+    variant === 'primary'
+      ? 'primaryForeground'
+      : variant === 'destructive'
+        ? 'destructiveForeground'
+        : 'primary';
 
   return (
     <Pressable
@@ -20,7 +32,7 @@ export function Button({ label, variant = 'primary', style, disabled, accessibil
       accessibilityState={{ ...accessibilityState, disabled: Boolean(disabled) }}
       style={(state) => [
         styles.base,
-        { backgroundColor: variant === 'primary' ? theme.primary : 'transparent' },
+        { backgroundColor },
         variant === 'secondary' && { borderColor: theme.border, borderWidth: 1 },
         variant === 'ghost' && styles.ghost,
         state.pressed && styles.pressed,
@@ -30,7 +42,7 @@ export function Button({ label, variant = 'primary', style, disabled, accessibil
       {...props}>
       <ThemedText
         type="smallBold"
-        themeColor={variant === 'primary' ? 'primaryForeground' : 'primary'}>
+        themeColor={labelColor}>
         {label}
       </ThemedText>
     </Pressable>

@@ -10,6 +10,12 @@
  * archived or voided entries should be excluded.
  */
 
+import {
+  assertCurrencyCode,
+  assertNonEmptyText,
+  assertSafeInteger,
+} from '../lib/validation';
+
 export type LedgerDirection = 'debit' | 'credit';
 
 export type BalanceLedgerEntry = {
@@ -39,24 +45,6 @@ export type TrackedBalances = {
   sources: SourceBalance[];
   totals: CurrencyTotal[];
 };
-
-function assertNonEmptyText(value: unknown, label: string): asserts value is string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`${label} is required.`);
-  }
-}
-
-function assertSafeInteger(value: unknown, label: string): asserts value is number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new Error(`${label} must be a safe integer in minor units.`);
-  }
-}
-
-function assertCurrencyCode(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) {
-    throw new Error('Currency code must be three uppercase letters.');
-  }
-}
 
 function signedAmountMinor(entry: BalanceLedgerEntry): number {
   assertNonEmptyText(entry.sourceId, 'Ledger source ID');
@@ -142,4 +130,19 @@ export function calculateTrackedBalances(
     .map(([currencyCode, totalMinor]) => ({ currencyCode, totalMinor }));
 
   return { sources: sourceBalances, totals };
+}
+
+/**
+ * Convenience wrapper that scopes `entries` to the supplied `sources` before
+ * computing tracked balances and per-currency totals.
+ */
+export function calculateBalancesForSources(
+  sources: readonly BalanceSource[],
+  entries: readonly BalanceLedgerEntry[],
+): TrackedBalances {
+  const allowedIds = new Set(sources.map((source) => source.id));
+  return calculateTrackedBalances(
+    sources,
+    entries.filter((entry) => allowedIds.has(entry.sourceId)),
+  );
 }

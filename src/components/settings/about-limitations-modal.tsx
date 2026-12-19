@@ -1,10 +1,9 @@
-import { Modal, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Modal, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { ModalFormScaffold } from '@/components/ui/modal-sheet';
 import { Spacing } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
@@ -49,51 +48,32 @@ export function AboutLimitationsModal({ version, onClose }: AboutLimitationsModa
       animationType={reducedMotion ? 'none' : 'slide'}
       presentationStyle="pageSheet"
       onRequestClose={onClose}>
-      <ThemedView style={styles.screen}>
-        <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-          <ScrollView contentContainerStyle={styles.content}>
-            <View style={styles.header}>
-              <ThemedText type="title">About ARTHIKA</ThemedText>
+      <ModalFormScaffold
+        title="About ARTHIKA"
+        subtitle={`Version ${version} · Offline-first personal expense tracker`}
+        titleType="title"
+        keyboardAvoiding={false}
+        onClose={onClose}>
+        <View style={styles.sections}>
+          {DISCLOSURES.map((item) => (
+            <Card key={item.title} style={styles.card}>
+              <ThemedText type="smallBold">{item.title}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
-                Version {version} · Offline-first personal expense tracker
+                {item.body}
               </ThemedText>
-            </View>
+            </Card>
+          ))}
+        </View>
 
-            <View style={styles.sections}>
-              {DISCLOSURES.map((item) => (
-                <Card key={item.title} style={styles.card}>
-                  <ThemedText type="smallBold">{item.title}</ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {item.body}
-                  </ThemedText>
-                </Card>
-              ))}
-            </View>
-
-            <View style={styles.footer}>
-              <Button label="Close" onPress={onClose} />
-            </View>
-          </ScrollView>
-        </SafeAreaView>
-      </ThemedView>
+        <View style={styles.footer}>
+          <Button label="Close" onPress={onClose} />
+        </View>
+      </ModalFormScaffold>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
-  content: {
-    width: '100%',
-    maxWidth: 600,
-    alignSelf: 'center',
-    padding: Spacing.four,
-    gap: Spacing.four,
-  },
-  header: {
-    gap: Spacing.one,
-  },
   sections: {
     gap: Spacing.two,
   },

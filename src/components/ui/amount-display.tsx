@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
-import { Fonts, Spacing, type ThemeColor } from '@/constants/theme';
+import { FontFamilies, Spacing, type ThemeColor } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { MASKED_AMOUNT } from '@/lib/money';
 
@@ -62,10 +62,9 @@ const styles = StyleSheet.create({
     lineHeight: 30,
   },
   hero: {
-    fontFamily: Fonts.sans,
+    fontFamily: FontFamilies.regular,
     fontSize: 44,
     lineHeight: 50,
-    fontWeight: 400,
     letterSpacing: -1.0,
   },
 });

@@ -1,3 +1,10 @@
+import { assertValidYyyyMmDd } from "../../lib/date";
+import {
+  assertCurrencyCode,
+  normalizeOptionalText,
+  normalizePositiveAmount,
+  normalizeRequiredText,
+} from "../../lib/validation";
 import type { DatabaseClient, DatabaseSession } from "../client";
 
 export type EmiFrequency = "monthly" | "weekly" | "quarterly";
@@ -82,37 +89,12 @@ function fromRow(row: EmiRow): EmiSchedule {
   };
 }
 
-function normalizeRequiredText(value: string, label: string): string {
-  if (typeof value !== "string" || !value.trim() || value.includes("\0")) {
-    throw new Error(`${label} is required and cannot contain null characters.`);
-  }
-  return value.trim();
-}
-
-function normalizeOptionalText(
-  value: string | null | undefined,
-  label: string,
-): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== "string" || value.includes("\0")) {
-    throw new Error(`${label} cannot contain null characters.`);
-  }
-  return value.trim() === "" ? null : value.trim();
-}
-
 function normalizeAmount(value: number): number {
-  if (!Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(
-      "EMI amount must be a positive safe integer in minor units.",
-    );
-  }
-  return value;
+  return normalizePositiveAmount(value, "EMI amount");
 }
 
 function normalizeCurrencyCode(value: string): string {
-  if (typeof value !== "string" || !/^[A-Z]{3}$/.test(value)) {
-    throw new Error("Currency code must be three uppercase letters.");
-  }
+  assertCurrencyCode(value);
   return value;
 }
 
@@ -124,13 +106,7 @@ function normalizeFrequency(value: string): EmiFrequency {
 }
 
 function normalizeStartDate(value: string): string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error("Start date must be a YYYY-MM-DD date string.");
-  }
-  if (Number.isNaN(new Date(value).getTime())) {
-    throw new Error("Start date must be a valid calendar date.");
-  }
-  return value;
+  return assertValidYyyyMmDd(value, "Start date");
 }
 
 function normalizeTotalOccurrences(

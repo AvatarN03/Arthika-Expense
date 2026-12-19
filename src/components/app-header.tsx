@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { router, usePathname } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,15 +29,16 @@ import {
   type EmiPayment,
   type TransactionLedgerEntry,
 } from '@/database/repositories/transactions';
-import { emiOccurrenceKey } from '@/domain/emi-commitments';
+import { toPaidOccurrenceKeySet } from '@/domain/emi-commitments';
 import { buildNotificationCentreItems } from '@/domain/notification-centre';
 import { useTheme } from '@/hooks/use-theme';
+import { localTodayYyyyMmDd } from '@/lib/date';
 import { notificationService } from '@/services/notifications';
 import type { NotificationPermissionState } from '@/services/notifications-core';
 
 export function AppHeader() {
+  const appRouter = useRouter();
   const client = useDatabase();
-  const pathname = usePathname();
   const theme = useTheme();
   const { resolvedColorScheme: scheme, dataRevision } = useAppPreferences();
   const { isPrivacyEnabled, togglePrivacy } = usePrivacy();
@@ -87,17 +88,11 @@ export function AppHeader() {
     return () => {
       active = false;
     };
-  }, [loadHeaderNotifications, dataRevision, pathname]);
+  }, [loadHeaderNotifications, dataRevision]);
 
-  const paidKeys = useMemo(
-    () =>
-      new Set(
-        emiPayments.map((payment) => emiOccurrenceKey(payment.scheduleId, payment.occurrenceNumber)),
-      ),
-    [emiPayments],
-  );
+  const paidKeys = useMemo(() => toPaidOccurrenceKeySet(emiPayments), [emiPayments]);
 
-  const today = new Date().toLocaleDateString('en-CA');
+  const today = localTodayYyyyMmDd();
   const notificationItems = useMemo(
     () =>
       buildNotificationCentreItems({
@@ -132,63 +127,67 @@ export function AppHeader() {
               />
             </View>
 
-            <View
-              style={[
-                styles.headerActionGroup,
-                { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}>
-              <Pressable
-                onPress={() => setNotificationsVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  notificationItems.length > 0
-                    ? `Notifications, ${notificationItems.length} item${notificationItems.length === 1 ? '' : 's'}`
-                    : 'Notifications'
-                }
-                accessibilityHint="Opens the in-app notification centre"
-                style={({ pressed }) => [
-                  styles.groupButton,
-                  { borderRightWidth: 1, borderRightColor: theme.border },
-                  pressed && { backgroundColor: theme.backgroundElement },
+            <View style={styles.headerActions}>
+              <View
+                style={[
+                  styles.headerButtonGroup,
+                  { borderColor: theme.border },
                 ]}>
-                <AppIcon name="bell" size={18} colorKey="warning" />
-                {notificationItems.length > 0 && (
-                  <View style={[styles.badgeCount, { backgroundColor: theme.warning }]}>
-                    <ThemedText type="label" themeColor="primaryForeground" style={styles.badgeCountText}>
-                      {notificationItems.length > 9 ? '9+' : notificationItems.length}
-                    </ThemedText>
-                  </View>
-                )}
-              </Pressable>
+                <Pressable
+                  onPress={() => setNotificationsVisible(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    notificationItems.length > 0
+                      ? `Notifications, ${notificationItems.length} item${notificationItems.length === 1 ? '' : 's'}`
+                      : 'Notifications'
+                  }
+                  accessibilityHint="Opens the in-app notification centre"
+                  style={({ pressed }) => [
+                    styles.groupButton,
+                    { borderRightWidth: 1, borderRightColor: theme.border },
+                    pressed && { backgroundColor: theme.backgroundElement },
+                  ]}>
+                  <AppIcon name="bell" size={18} colorKey="primary" />
+                  {notificationItems.length > 0 && (
+                    <View style={[styles.badgeCount, { backgroundColor: theme.primary }]}>
+                      <ThemedText type="label" themeColor="primaryForeground" style={styles.badgeCountText}>
+                        {notificationItems.length > 9 ? '9+' : notificationItems.length}
+                      </ThemedText>
+                    </View>
+                  )}
+                </Pressable>
+
+                <Pressable
+                  onPress={togglePrivacy}
+                  accessibilityRole="button"
+                  accessibilityLabel={isPrivacyEnabled ? 'Show amounts' : 'Hide amounts'}
+                  accessibilityHint="Toggles masking for balances and transaction amounts"
+                  accessibilityState={{ selected: isPrivacyEnabled }}
+                  style={({ pressed }) => [
+                    styles.groupButton,
+                    pressed && { backgroundColor: theme.backgroundElement },
+                  ]}>
+                  <AppIcon
+                    name={isPrivacyEnabled ? 'eye-off' : 'eye'}
+                    size={18}
+                    colorKey="primary"
+                  />
+                </Pressable>
+              </View>
 
               <Pressable
-                onPress={togglePrivacy}
-                accessibilityRole="button"
-                accessibilityLabel={isPrivacyEnabled ? 'Show amounts' : 'Hide amounts'}
-                accessibilityHint="Toggles masking for balances and transaction amounts"
-                accessibilityState={{ selected: isPrivacyEnabled }}
-                style={({ pressed }) => [
-                  styles.groupButton,
-                  { borderRightWidth: 1, borderRightColor: theme.border },
-                  pressed && { backgroundColor: theme.backgroundElement },
-                ]}>
-                <AppIcon
-                  name={isPrivacyEnabled ? 'eye-off' : 'eye'}
-                  size={18}
-                  colorKey="primary"
-                />
-              </Pressable>
-
-              <Pressable
-                onPress={() => router.push('/settings')}
+                onPress={() => appRouter.push('/settings')}
+                collapsable={false}
                 accessibilityRole="button"
                 accessibilityLabel="Settings"
                 accessibilityHint="Opens app preferences, currency, and security settings"
                 style={({ pressed }) => [
-                  styles.groupButton,
-                  pressed && { backgroundColor: theme.backgroundElement },
+                  styles.settingsButton,
+                  pressed && styles.pressed,
                 ]}>
-                <AppIcon name="settings" size={18} colorKey="info" />
+                <View pointerEvents="none">
+                  <AppIcon name="settings" size={20} colorKey="primary" />
+                </View>
               </Pressable>
             </View>
           </View>
@@ -199,7 +198,13 @@ export function AppHeader() {
         visible={isNotificationsVisible}
         items={notificationItems}
         onClose={() => setNotificationsVisible(false)}
-        onNavigate={(route) => router.push(route)}
+        onNavigate={(route) => {
+          if (route === '/settings') {
+            appRouter.push('/settings');
+          } else {
+            appRouter.navigate(route);
+          }
+        }}
       />
     </>
   );
@@ -234,7 +239,13 @@ const styles = StyleSheet.create({
     height: 36,
     maxWidth: '100%',
   },
-  headerActionGroup: {
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flexShrink: 0,
+  },
+  headerButtonGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: Radii.small,
@@ -242,21 +253,30 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   groupButton: {
-    minWidth: 42,
-    minHeight: 40,
+    minWidth: 40,
+    minHeight: 38,
     paddingHorizontal: Spacing.two + 2,
     flexDirection: 'row',
     gap: Spacing.one,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  settingsButton: {
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: Radii.small,
+    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   badgeCount: {
     minWidth: 18,
     height: 18,
-    borderRadius: Radii.small,
+    borderRadius: 4,
     paddingHorizontal: 5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeCountText: { fontSize: 11, lineHeight: 14 },
+  pressed: { opacity: 0.72 },
 });

@@ -6,6 +6,7 @@
  */
 
 import { formatMinor } from '../lib/money';
+import { assertCurrencyCode, assertNonEmptyText } from '../lib/validation';
 import {
   DEFAULT_COMMITMENT_HORIZON_DAYS,
   type SourceShortfall,
@@ -43,20 +44,6 @@ export type PlanShortfallRemindersInput = {
   redactAmounts?: boolean;
 };
 
-function assertNonEmptyText(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`${label} is required.`);
-  }
-  return value.trim();
-}
-
-function assertCurrencyCode(value: unknown): string {
-  if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) {
-    throw new Error('Currency code must be three uppercase letters.');
-  }
-  return value;
-}
-
 function lookupSourceName(
   sourceNameById: PlanShortfallRemindersInput['sourceNameById'],
   sourceId: string,
@@ -73,9 +60,9 @@ function lookupSourceName(
  * Deterministic notification identifier for a per-source shortfall alert.
  */
 export function shortfallReminderIdentifier(sourceId: string, currencyCode: string): string {
-  const normalizedSource = assertNonEmptyText(sourceId, 'Source ID');
-  const normalizedCurrency = assertCurrencyCode(currencyCode);
-  return `${SHORTFALL_REMINDER_PREFIX}${normalizedSource}:${normalizedCurrency}`;
+  assertNonEmptyText(sourceId, 'Source ID');
+  assertCurrencyCode(currencyCode);
+  return `${SHORTFALL_REMINDER_PREFIX}${sourceId.trim()}:${currencyCode}`;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
-import { Radii, Spacing } from '@/constants/theme';
+import { ChartSeriesColors, Spacing } from '@/constants/theme';
 import { useResolvedColorScheme } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import type { BreakdownSegment } from '@/domain/chart-data';
@@ -8,9 +8,6 @@ import { useTheme } from '@/hooks/use-theme';
 
 import { ThemedText } from '../themed-text';
 import { Card } from './card';
-
-const LIGHT_SERIES = ['#087F5B', '#179E75', '#2FBF8B', '#B7791F', '#477267'] as const;
-const DARK_SERIES = ['#2FBF8B', '#4FD1A1', '#7AE0BA', '#F6C453', '#9BE8C6'] as const;
 
 type BreakdownBarChartProps = {
   title: string;
@@ -34,7 +31,7 @@ export function BreakdownBarChart({
   const theme = useTheme();
   const scheme = useResolvedColorScheme();
   const { isPrivacyEnabled, formatCompactAmount } = usePrivacy();
-  const palette = scheme === 'dark' ? DARK_SERIES : LIGHT_SERIES;
+  const palette = ChartSeriesColors[scheme];
   const maxValueMinor = segments.reduce((max, item) => Math.max(max, item.valueMinor), 0);
 
   return (
@@ -117,7 +114,6 @@ export function BreakdownBarChart({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: Radii.small,
     gap: Spacing.three,
   },
   header: {
@@ -173,8 +169,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 36,
     minHeight: 8,
-    borderTopLeftRadius: 3,
-    borderTopRightRadius: 3,
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
   },
   labelsRow: {
     flexDirection: 'row',

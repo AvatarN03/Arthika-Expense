@@ -16,6 +16,13 @@
  */
 
 import type { EmiFrequency, EmiStatus } from '../database/repositories/emi-schedules';
+import { assertValidYyyyMmDd, toYyyyMmDd } from '../lib/date';
+import {
+  assertCurrencyCode,
+  assertNonEmptyText,
+  assertSafeInteger,
+  compareStrings,
+} from '../lib/validation';
 import type { CurrencyTotal, SourceBalance } from './balance';
 import { generateOccurrences } from './emi-occurrences';
 
@@ -95,46 +102,6 @@ export type SourceShortfall = {
 const VALID_STATUSES: ReadonlySet<string> = new Set(['active', 'paused', 'completed']);
 const VALID_FREQUENCIES: ReadonlySet<string> = new Set(['monthly', 'weekly', 'quarterly']);
 
-function assertNonEmptyText(value: unknown, label: string): asserts value is string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`${label} is required.`);
-  }
-}
-
-function assertSafeInteger(value: unknown, label: string): asserts value is number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
-    throw new Error(`${label} must be a safe integer in minor units.`);
-  }
-}
-
-function assertCurrencyCode(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value)) {
-    throw new Error('Currency code must be three uppercase letters.');
-  }
-}
-
-function assertValidYyyyMmDd(value: unknown, label: string): asserts value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(`${label} must be a YYYY-MM-DD date string, got: "${String(value)}"`);
-  }
-  const year = parseInt(value.slice(0, 4), 10);
-  const month = parseInt(value.slice(5, 7), 10);
-  const day = parseInt(value.slice(8, 10), 10);
-  const d = new Date(Date.UTC(year, month - 1, day));
-  if (
-    Number.isNaN(d.getTime()) ||
-    d.getUTCFullYear() !== year ||
-    d.getUTCMonth() + 1 !== month ||
-    d.getUTCDate() !== day
-  ) {
-    throw new Error(`${label} "${value}" is not a valid calendar date.`);
-  }
-}
-
-function compareStrings(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
-
 /**
  * Canonical key for identifying a specific occurrence within a schedule.
  */
@@ -144,6 +111,11 @@ export function emiOccurrenceKey(scheduleId: string, occurrenceNumber: number): 
     throw new Error('Occurrence number must be a positive integer.');
   }
   return `${scheduleId}:${occurrenceNumber}`;
+}
+
+/** Converts an exclusion list/set into a deduplicated `Set` of occurrence keys. */
+export function toPaidOccurrenceKeySet(input: OccurrenceExclusionInput | undefined): Set<string> {
+  return buildExcludedSet(input, 'paidOccurrences');
 }
 
 function buildExcludedSet(input: OccurrenceExclusionInput | undefined, label: string): Set<string> {
@@ -310,11 +282,7 @@ export function addDaysToYyyyMmDd(yyyyMmDd: string, days: number): string {
   const month = parseInt(yyyyMmDd.slice(5, 7), 10);
   const day = parseInt(yyyyMmDd.slice(8, 10), 10);
   const d = new Date(Date.UTC(year, month - 1, day) + days * 24 * 60 * 60 * 1000);
-  return [
-    String(d.getUTCFullYear()).padStart(4, '0'),
-    String(d.getUTCMonth() + 1).padStart(2, '0'),
-    String(d.getUTCDate()).padStart(2, '0'),
-  ].join('-');
+  return toYyyyMmDd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
 /**

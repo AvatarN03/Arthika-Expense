@@ -168,6 +168,7 @@ function ArthikaTabBar({
             {
               backgroundColor: theme.primary,
               borderColor: theme.background,
+              shadowColor: theme.shadow,
             },
             pressed && styles.pressed,
           ]}>
@@ -217,7 +218,6 @@ export default function AppTabs() {
 
   function handleCloseAddExpense() {
     setAddExpenseVisible(false);
-    notifyDataChanged();
   }
 
   // DatabaseProvider gates startup, so tabs only mount on the initialized client.
@@ -242,7 +242,6 @@ export default function AppTabs() {
             <Tabs.Screen name="sources" options={{ title: 'Sources' }} />
             <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
             <Tabs.Screen name="emis" options={{ title: 'EMIs' }} />
-            <Tabs.Screen name="settings" options={{ href: null, title: 'Settings' }} />
           </Tabs>
         </View>
       </GestureDetector>
@@ -250,10 +249,11 @@ export default function AppTabs() {
       <Modal
         visible={isAddExpenseVisible}
         transparent
+        statusBarTranslucent
         animationType={reducedMotion ? 'none' : 'slide'}
         onRequestClose={handleCloseAddExpense}>
         {isAddExpenseVisible && (
-          <View style={styles.sheetBackdrop}>
+          <View style={[styles.sheetBackdrop, { backgroundColor: theme.scrim }]}>
             <Pressable
               style={styles.sheetScrim}
               onPress={handleCloseAddExpense}
@@ -265,7 +265,10 @@ export default function AppTabs() {
                 styles.sheetContainer,
                 { backgroundColor: theme.background },
               ]}>
-              <AddExpenseForm onClose={handleCloseAddExpense} />
+              <AddExpenseForm
+                onClose={handleCloseAddExpense}
+                onSaved={notifyDataChanged}
+              />
             </View>
           </View>
         )}
@@ -309,7 +312,6 @@ const styles = StyleSheet.create({
   tabLabel: {
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '600',
   },
   centerSlot: {
     flex: 1,
@@ -326,7 +328,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 4,
-    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
@@ -337,7 +338,6 @@ const styles = StyleSheet.create({
   sheetBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
   sheetScrim: {
     flex: 1,

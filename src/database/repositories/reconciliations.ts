@@ -1,4 +1,9 @@
 import { reconcile } from '../../domain/reconciliation';
+import {
+  normalizeIsoInstant,
+  normalizeOptionalText,
+  normalizeRequiredText,
+} from '../../lib/validation';
 import type { DatabaseClient } from '../client';
 import type { Transaction } from './transactions';
 
@@ -51,37 +56,6 @@ function fromRow(row: ReconciliationRow): Reconciliation {
   };
 }
 
-function normalizeRequiredText(value: string, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
-    throw new Error(`${label} is required and cannot contain null characters.`);
-  }
-  return value.trim();
-}
-
-function normalizeOptionalText(value: string | null | undefined, label: string): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== 'string' || value.includes('\0')) {
-    throw new Error(`${label} cannot contain null characters.`);
-  }
-  if (value.trim() === '') return null;
-  return value.trim();
-}
-
-function normalizeInstant(value: string): string {
-  if (typeof value !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
-    throw new Error('Reconciliation time must be an ISO timestamp with a timezone.');
-  }
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    throw new Error('Reconciliation time must be a valid ISO timestamp.');
-  }
-  const canonical = parsed.toISOString();
-  if (canonical.length !== 24) {
-    throw new Error('Reconciliation time is outside the supported date range.');
-  }
-  return canonical;
-}
-
 export function createReconciliationRepository(client: DatabaseClient) {
   return {
     async create(input: CreateReconciliation): Promise<{
@@ -89,7 +63,7 @@ export function createReconciliationRepository(client: DatabaseClient) {
       adjustment: Transaction | null;
     }> {
       const sourceId = normalizeRequiredText(input.sourceId, 'Source ID');
-      const occurredAt = normalizeInstant(input.occurredAt);
+      const occurredAt = normalizeIsoInstant(input.occurredAt, 'Reconciliation time');
       const reason = normalizeOptionalText(input.reason, 'Reason');
 
       const result = reconcile({

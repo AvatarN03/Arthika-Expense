@@ -1,6 +1,6 @@
 import { Platform, StyleSheet, Text, type TextProps } from 'react-native';
 
-import { Fonts, ThemeColor } from '@/constants/theme';
+import { FontFamilies, Fonts, ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
@@ -28,51 +28,55 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
 
 const styles = StyleSheet.create({
   small: {
+    fontFamily: FontFamilies.medium,
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: 500,
   },
   smallBold: {
+    fontFamily: FontFamilies.bold,
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: 700,
   },
   default: {
+    fontFamily: FontFamilies.medium,
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: 500,
   },
   title: {
+    fontFamily: FontFamilies.bold,
     fontSize: 28,
-    fontWeight: 700,
     lineHeight: 34,
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
   subtitle: {
+    fontFamily: FontFamilies.semibold,
     fontSize: 20,
     lineHeight: 26,
-    fontWeight: 600,
   },
   heading: {
+    fontFamily: FontFamilies.bold,
     fontSize: 18,
     lineHeight: 24,
-    fontWeight: 700,
+    letterSpacing: -0.2,
   },
   label: {
+    fontFamily: FontFamilies.semibold,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: 600,
   },
   amount: {
+    fontFamily: FontFamilies.bold,
     fontSize: 30,
     lineHeight: 36,
-    fontWeight: 700,
+    letterSpacing: -0.4,
   },
   link: {
+    fontFamily: FontFamilies.medium,
     lineHeight: 30,
     fontSize: 14,
   },
   linkPrimary: {
+    fontFamily: FontFamilies.semibold,
     lineHeight: 30,
     fontSize: 14,
   },

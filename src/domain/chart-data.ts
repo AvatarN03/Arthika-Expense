@@ -166,12 +166,75 @@ export function buildDailySpendingBars(input: {
 export type CashFlowBar = {
   id: string;
   label: string;
+  detailLabel: string;
   expenseMinor: number;
   incomeMinor: number;
   expenseRatio: number;
   incomeRatio: number;
+  combinedRatio: number;
   isCurrent: boolean;
 };
+
+export type CashFlowBarBreakdown = {
+  totalMinor: number;
+  expenseSharePct: number;
+  incomeSharePct: number;
+  expenseShareLabel: string;
+  incomeShareLabel: string;
+};
+
+function formatSharePercentage(pct: number): string {
+  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
+}
+
+/**
+ * Computes exact expense vs income share percentages for a single Cash Flow bar.
+ */
+export function computeCashFlowBarBreakdown(
+  bar: Pick<CashFlowBar, 'expenseMinor' | 'incomeMinor'>,
+): CashFlowBarBreakdown {
+  const totalMinor = bar.expenseMinor + bar.incomeMinor;
+  if (totalMinor <= 0) {
+    return {
+      totalMinor: 0,
+      expenseSharePct: 0,
+      incomeSharePct: 0,
+      expenseShareLabel: '0%',
+      incomeShareLabel: '0%',
+    };
+  }
+  if (bar.expenseMinor > 0 && bar.incomeMinor === 0) {
+    return {
+      totalMinor,
+      expenseSharePct: 100,
+      incomeSharePct: 0,
+      expenseShareLabel: '100%',
+      incomeShareLabel: '0%',
+    };
+  }
+  if (bar.expenseMinor === 0 && bar.incomeMinor > 0) {
+    return {
+      totalMinor,
+      expenseSharePct: 0,
+      incomeSharePct: 100,
+      expenseShareLabel: '0%',
+      incomeShareLabel: '100%',
+    };
+  }
+
+  let expenseSharePct = Math.round((bar.expenseMinor / totalMinor) * 1000) / 10;
+  if (expenseSharePct <= 0) expenseSharePct = 0.1;
+  if (expenseSharePct >= 100) expenseSharePct = 99.9;
+  const incomeSharePct = Math.round((100 - expenseSharePct) * 10) / 10;
+
+  return {
+    totalMinor,
+    expenseSharePct,
+    incomeSharePct,
+    expenseShareLabel: formatSharePercentage(expenseSharePct),
+    incomeShareLabel: formatSharePercentage(incomeSharePct),
+  };
+}
 
 export type CashFlowTimelineModel = {
   bars: CashFlowBar[];
@@ -244,6 +307,7 @@ export function buildCashFlowTimelineBars(input: {
   type Bucket = {
     id: string;
     label: string;
+    detailLabel: string;
     startMs: number;
     endMs: number;
     expenseMinor: number;
@@ -257,9 +321,11 @@ export function buildCashFlowTimelineBars(input: {
     for (let offset = 6; offset >= 0; offset -= 1) {
       const start = new Date(y, m, d - offset, 0, 0, 0, 0);
       const end = new Date(y, m, d - offset + 1, 0, 0, 0, 0);
+      const dateText = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       buckets.push({
         id: start.toISOString(),
         label: String(start.getDate()),
+        detailLabel: offset === 0 ? `${dateText} · Today` : dateText,
         startMs: start.getTime(),
         endMs: end.getTime(),
         expenseMinor: 0,
@@ -281,9 +347,11 @@ export function buildCashFlowTimelineBars(input: {
     for (const [startDay, endDay] of ranges) {
       const start = new Date(targetYear, targetMonth, startDay, 0, 0, 0, 0);
       const end = new Date(targetYear, targetMonth, endDay + 1, 0, 0, 0, 0);
+      const monthText = start.toLocaleDateString(undefined, { month: 'short' });
       buckets.push({
         id: `d-${targetYear}-${targetMonth}-${startDay}-${endDay}`,
         label: `${startDay}-${endDay}`,
+        detailLabel: `${monthText} ${startDay}–${endDay}`,
         startMs: start.getTime(),
         endMs: end.getTime(),
         expenseMinor: 0,
@@ -320,6 +388,7 @@ export function buildCashFlowTimelineBars(input: {
         buckets.push({
           id: `y-${yr}`,
           label: String(yr),
+          detailLabel: `Year ${yr}`,
           startMs: start.getTime(),
           endMs: end.getTime(),
           expenseMinor: 0,
@@ -334,6 +403,7 @@ export function buildCashFlowTimelineBars(input: {
         buckets.push({
           id: `${start.getFullYear()}-${start.getMonth() + 1}`,
           label: start.toLocaleDateString(undefined, { month: 'short' }),
+          detailLabel: start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
           startMs: start.getTime(),
           endMs: end.getTime(),
           expenseMinor: 0,
@@ -350,6 +420,7 @@ export function buildCashFlowTimelineBars(input: {
       buckets.push({
         id: `${start.getFullYear()}-${start.getMonth() + 1}`,
         label: start.toLocaleDateString(undefined, { month: 'short' }),
+        detailLabel: start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
         startMs: start.getTime(),
         endMs: end.getTime(),
         expenseMinor: 0,
@@ -402,6 +473,10 @@ export function buildCashFlowTimelineBars(input: {
     (max, item) => Math.max(max, item.expenseMinor, item.incomeMinor),
     0,
   );
+  const maxCombinedMinor = buckets.reduce(
+    (max, item) => Math.max(max, item.expenseMinor + item.incomeMinor),
+    0,
+  );
   const totalExpenseMinor = buckets.reduce((sum, item) => sum + item.expenseMinor, 0);
   const totalIncomeMinor = buckets.reduce((sum, item) => sum + item.incomeMinor, 0);
 
@@ -409,10 +484,13 @@ export function buildCashFlowTimelineBars(input: {
     bars: buckets.map((item) => ({
       id: item.id,
       label: item.label,
+      detailLabel: item.detailLabel,
       expenseMinor: item.expenseMinor,
       incomeMinor: item.incomeMinor,
       expenseRatio: maxMinor > 0 ? item.expenseMinor / maxMinor : 0,
       incomeRatio: maxMinor > 0 ? item.incomeMinor / maxMinor : 0,
+      combinedRatio:
+        maxCombinedMinor > 0 ? (item.expenseMinor + item.incomeMinor) / maxCombinedMinor : 0,
       isCurrent: item.isCurrent,
     })),
     maxMinor,

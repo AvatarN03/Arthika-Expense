@@ -14,7 +14,7 @@
     "android": {
       "package": "com.arthika.expense",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#F6F8F7",
         "foregroundImage": "./assets/images/arthika-symbol-color.png",
         "monochromeImage": "./assets/images/arthika-symbol-color.png"
       },
@@ -30,7 +30,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#F6F8F7",
           "image": "./assets/images/arthika-symbol-color.png",
           "imageWidth": 76
         }

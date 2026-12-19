@@ -12,6 +12,8 @@
  * the caller is responsible for passing today's local calendar date.
  */
 
+import { assertValidYyyyMmDd } from '../lib/date';
+
 export type OccurrenceStatus = 'upcoming' | 'due-today' | 'overdue' | 'paid' | 'skipped';
 
 export type OccurrenceStatusInput = {
@@ -25,24 +27,6 @@ export type OccurrenceStatusInput = {
   today: string;
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function assertYyyyMmDd(value: string, label: string): void {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    throw new Error(`${label} must be a YYYY-MM-DD date string, got: "${value}"`);
-  }
-  // Validate the calendar date by round-tripping through Date (UTC)
-  const [y, m, d] = value.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  if (
-    date.getUTCFullYear() !== y ||
-    date.getUTCMonth() + 1 !== m ||
-    date.getUTCDate() !== d
-  ) {
-    throw new Error(`${label} "${value}" is not a valid calendar date.`);
-  }
-}
-
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /**
@@ -54,8 +38,8 @@ function assertYyyyMmDd(value: string, label: string): void {
 export function calculateOccurrenceStatus(input: OccurrenceStatusInput): OccurrenceStatus {
   const { dueDate, isPaid, isSkipped, today } = input;
 
-  assertYyyyMmDd(dueDate, 'dueDate');
-  assertYyyyMmDd(today, 'today');
+  assertValidYyyyMmDd(dueDate, 'dueDate');
+  assertValidYyyyMmDd(today, 'today');
 
   if (typeof isPaid !== 'boolean') {
     throw new Error('isPaid must be a boolean.');
