@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { AppStartupLoader } from '@/components/ui/app-startup-loader';
 import { Button } from '@/components/ui/button';
 import { Spacing } from '@/constants/theme';
 
@@ -33,23 +34,23 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
     return <DatabaseContext value={state.client}>{children}</DatabaseContext>;
   }
 
+  if (state.status === 'loading') {
+    return <AppStartupLoader />;
+  }
+
   return (
     <ThemedView style={styles.screen}>
       <View style={styles.message}>
         <ThemedText type="heading" accessibilityLiveRegion="polite">
-          {state.status === 'error' ? 'Unable to open local storage' : 'Opening local storage…'}
+          Unable to open local storage
         </ThemedText>
-        {state.status === 'error' && (
-          <>
-            <ThemedText themeColor="textSecondary">
-              Please try again. Your stored data has not been reset.
-            </ThemedText>
-            <Button label="Try again" onPress={() => {
-              setState({ status: 'loading' });
-              setAttempt((value) => value + 1);
-            }} />
-          </>
-        )}
+        <ThemedText themeColor="textSecondary">
+          Please try again. Your stored data has not been reset.
+        </ThemedText>
+        <Button label="Try again" onPress={() => {
+          setState({ status: 'loading' });
+          setAttempt((value) => value + 1);
+        }} />
       </View>
     </ThemedView>
   );

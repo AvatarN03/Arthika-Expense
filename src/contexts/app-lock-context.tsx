@@ -13,6 +13,7 @@ import { AppState, StyleSheet } from 'react-native';
 
 import { LockScreen } from '@/components/security/lock-screen';
 import { ThemedView } from '@/components/themed-view';
+import { AppStartupLoader } from '@/components/ui/app-startup-loader';
 import {
   DEFAULT_AUTO_LOCK_POLICY,
   shouldLockOnResume,
@@ -307,7 +308,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   );
 
   if (!isHydrated) {
-    return <ThemedView style={styles.placeholder} />;
+    return <AppStartupLoader />;
   }
 
   if (isLocked && pinLength !== null) {
@@ -358,7 +359,6 @@ export function useAppLock(): AppLockContextValue {
 }
 
 const styles = StyleSheet.create({
-  placeholder: { flex: 1 },
   privacyShield: {
     alignItems: 'center',
     justifyContent: 'center',

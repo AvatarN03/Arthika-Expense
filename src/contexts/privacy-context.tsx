@@ -8,9 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { StyleSheet } from 'react-native';
-
-import { ThemedView } from '@/components/themed-view';
+import { AppStartupLoader } from '@/components/ui/app-startup-loader';
 import { useDatabase } from '@/database/database-provider';
 import {
   createPrivacyPreferencesRepository,
@@ -173,7 +171,7 @@ export function PrivacyProvider({
   if (!isHydrated) {
     // Hold child rendering briefly until SQLite returns the persisted preference
     // so balances never flash unmasked before Privacy Mode takes effect.
-    return <ThemedView style={styles.placeholder} />;
+    return <AppStartupLoader />;
   }
 
   return <PrivacyContext value={value}>{children}</PrivacyContext>;
@@ -186,7 +184,3 @@ export function usePrivacy(): PrivacyContextValue {
   }
   return context;
 }
-
-const styles = StyleSheet.create({
-  placeholder: { flex: 1 },
-});
