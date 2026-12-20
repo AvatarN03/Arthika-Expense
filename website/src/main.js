@@ -217,6 +217,36 @@ if (privacyButton) {
   });
 }
 
+const downloadButton = document.getElementById('download-button');
+const downloadStatus = document.getElementById('download-status');
+if (downloadButton) {
+  fetch('https://api.github.com/repos/AvatarN03/Arthika-Expense/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((release) => {
+      if (!release || !Array.isArray(release.assets)) return;
+      const apk = release.assets.find(
+        (asset) =>
+          typeof asset?.name === 'string' &&
+          asset.name.toLowerCase().endsWith('.apk') &&
+          typeof asset?.browser_download_url === 'string',
+      );
+      if (!apk) return;
+      downloadButton.href = apk.browser_download_url;
+      const version = typeof release.tag_name === 'string' ? release.tag_name : 'Latest';
+      const arrow = downloadButton.querySelector('.release-arrow');
+      downloadButton.textContent = `Download APK (${version})`;
+      if (arrow) downloadButton.appendChild(arrow);
+      if (downloadStatus) {
+        downloadStatus.textContent = `${version} · Direct APK download · Updates preserve your local data.`;
+      }
+    })
+    .catch(() => {
+      // Keep the hardcoded direct APK fallback URL if GitHub API is unreachable.
+    });
+}
+
 const yearEl = document.getElementById('year');
 if (yearEl) {
   yearEl.textContent = String(new Date().getFullYear());
