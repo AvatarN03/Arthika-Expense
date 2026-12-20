@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AppStartupLoader } from '@/components/ui/app-startup-loader';
-import { useDatabase } from '@/database/database-provider';
+import { useDatabase } from '@/database/database-context';
 import {
   createPrivacyPreferencesRepository,
   DEFAULT_PRIVACY_ENABLED,

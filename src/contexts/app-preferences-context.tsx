@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { useDatabase } from '@/database/database-provider';
+import { useDatabase } from '@/database/database-context';
 import {
   createDisplayPreferencesRepository,
   DEFAULT_DISPLAY_PREFERENCES,

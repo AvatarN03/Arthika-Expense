@@ -17,6 +17,7 @@ type SourceActionMenuModalProps = {
   onHistory: (id: string) => void;
   onToggleHide: (source: MoneySource) => void;
   onRequestArchive: (source: MoneySource) => void;
+  onUnarchive: (source: MoneySource) => void;
 };
 
 /**
@@ -32,6 +33,7 @@ export function SourceActionMenuModal({
   onHistory,
   onToggleHide,
   onRequestArchive,
+  onUnarchive,
 }: SourceActionMenuModalProps) {
   const theme = useTheme();
 
@@ -39,10 +41,33 @@ export function SourceActionMenuModal({
     key: string;
     icon: AppIconName;
     label: string;
-    tone: 'text' | 'destructive';
+    tone: 'text' | 'primary' | 'destructive';
     onPress: () => void;
   }[] = target
-    ? [
+    ? target.isArchived
+      ? [
+          {
+            key: 'history',
+            icon: 'list',
+            label: 'History',
+            tone: 'text',
+            onPress: () => {
+              onClose();
+              onHistory(target.id);
+            },
+          },
+          {
+            key: 'unarchive',
+            icon: 'sync',
+            label: 'Unarchive',
+            tone: 'primary',
+            onPress: () => {
+              onClose();
+              onUnarchive(target);
+            },
+          },
+        ]
+      : [
         {
           key: 'update',
           icon: 'adjustment',
@@ -117,16 +142,30 @@ export function SourceActionMenuModal({
               style={[
                 styles.menuHeader,
                 {
-                  backgroundColor: theme.backgroundElement,
-                  borderBottomColor: theme.border,
+                  backgroundColor: theme.heroBackground,
+                  borderBottomColor: theme.heroBorder,
                 },
               ]}>
-              <ThemedText type="smallBold" numberOfLines={1}>
-                {target.name}
-              </ThemedText>
-              <ThemedText type="label" themeColor="textSecondary">
-                {SOURCE_TYPE_LABELS[target.type]}
-              </ThemedText>
+              <View
+                style={[
+                  styles.menuHeaderIcon,
+                  { backgroundColor: 'rgba(255, 255, 255, 0.12)' },
+                ]}>
+                <AppIcon name={target.type} size={18} colorKey="heroText" />
+              </View>
+              <View style={styles.menuHeaderText}>
+                <ThemedText
+                  type="smallBold"
+                  numberOfLines={1}
+                  style={{ color: theme.heroText }}>
+                  {target.name}
+                </ThemedText>
+                <ThemedText
+                  type="label"
+                  style={{ color: theme.heroTextSecondary }}>
+                  {SOURCE_TYPE_LABELS[target.type]}
+                </ThemedText>
+              </View>
             </View>
 
             {actions.map((action, index) => (
@@ -145,7 +184,13 @@ export function SourceActionMenuModal({
                 <AppIcon
                   name={action.icon}
                   size={17}
-                  colorKey={action.tone === 'destructive' ? 'destructive' : 'textSecondary'}
+                  colorKey={
+                    action.tone === 'destructive'
+                      ? 'destructive'
+                      : action.tone === 'primary'
+                        ? 'primary'
+                        : 'textSecondary'
+                  }
                 />
                 <ThemedText type="small" themeColor={action.tone}>
                   {action.label}
@@ -174,10 +219,25 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   menuHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two + 2,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 4,
+    paddingVertical: Spacing.three,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 2,
+  },
+  menuHeaderIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: Radii.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  menuHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
   menuItem: {
     flexDirection: 'row',

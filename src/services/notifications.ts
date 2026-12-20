@@ -39,6 +39,7 @@ export {
 
 let handlerConfigured = false;
 let androidChannelReady = false;
+let androidChannelInitPromise: Promise<void> | null = null;
 
 function mapPermissionStatus(
   status: PermissionStatus,
@@ -64,17 +65,25 @@ function configureForegroundHandler(): void {
 
 async function ensureAndroidReminderChannel(): Promise<void> {
   if (Platform.OS !== 'android' || androidChannelReady) return;
-  try {
-    await setNotificationChannelAsync(NOTIFICATION_CHANNEL_ID, {
-      name: 'Payment reminders',
-      importance: AndroidImportance.HIGH,
-    });
-    androidChannelReady = true;
-  } catch (cause: unknown) {
-    // Some Expo Go Android builds throw inside ExpoNotificationChannelManager;
-    // expo-notifications automatically uses its fallback channel when omitted.
-    console.warn('Unable to configure Android notification channel:', cause);
+  if (!androidChannelInitPromise) {
+    androidChannelInitPromise = (async () => {
+      try {
+        await setNotificationChannelAsync(NOTIFICATION_CHANNEL_ID, {
+          name: 'Payment reminders',
+          importance: AndroidImportance.HIGH,
+        });
+        androidChannelReady = true;
+      } catch (cause: unknown) {
+        // Some Expo Go Android builds throw inside ExpoNotificationChannelManager;
+        // expo-notifications automatically uses its fallback channel when omitted.
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (!message.includes('ExpoNotificationChannelManager')) {
+          console.warn('Unable to configure Android notification channel:', cause);
+        }
+      }
+    })();
   }
+  return androidChannelInitPromise;
 }
 
 function createExpoNotificationAdapter(): NotificationPlatformAdapter {

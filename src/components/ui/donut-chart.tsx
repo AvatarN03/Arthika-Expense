@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
@@ -14,8 +14,10 @@ type DonutChartProps = {
   segments: readonly BreakdownSegment[];
   currencyCode: string;
   totalMinor: number;
+  centerLabel?: string;
   size?: number;
   strokeWidth?: number;
+  onPressSegment?: (segment: BreakdownSegment) => void;
 };
 
 type ArcSlice = {
@@ -68,8 +70,10 @@ export function DonutChart({
   segments,
   currencyCode,
   totalMinor,
+  centerLabel = 'Total',
   size = 148,
   strokeWidth = 22,
+  onPressSegment,
 }: DonutChartProps) {
   const theme = useTheme();
   const scheme = useResolvedColorScheme();
@@ -164,7 +168,7 @@ export function DonutChart({
               },
             ]}>
             <ThemedText type="label" themeColor="textSecondary" style={styles.centerLabel}>
-              Total
+              {centerLabel}
             </ThemedText>
             <ThemedText
               type="smallBold"
@@ -179,8 +183,8 @@ export function DonutChart({
         <View style={styles.legend}>
           {segments.map((segment) => {
             const color = palette[segment.colorIndex % palette.length];
-            return (
-              <View key={segment.id} style={styles.legendRow}>
+            const content = (
+              <>
                 <View style={[styles.swatch, { backgroundColor: color }]} />
                 <ThemedText type="small" numberOfLines={1} style={styles.legendLabel}>
                   {segment.label}
@@ -191,7 +195,28 @@ export function DonutChart({
                   style={styles.legendPct}>
                   {`${segment.percentage}%`}
                 </ThemedText>
-              </View>
+              </>
+            );
+            if (!onPressSegment) {
+              return (
+                <View key={segment.id} style={styles.legendRow}>
+                  {content}
+                </View>
+              );
+            }
+            return (
+              <Pressable
+                key={segment.id}
+                onPress={() => onPressSegment(segment)}
+                accessibilityRole="button"
+                accessibilityLabel={`View ${segment.label} in Activity`}
+                style={({ pressed }) => [
+                  styles.legendRow,
+                  styles.legendRowInteractive,
+                  pressed && { backgroundColor: theme.backgroundElement },
+                ]}>
+                {content}
+              </Pressable>
             );
           })}
         </View>
@@ -266,6 +291,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
+  },
+  legendRowInteractive: {
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    marginHorizontal: -6,
+    borderRadius: Radii.small,
   },
   swatch: {
     width: 10,

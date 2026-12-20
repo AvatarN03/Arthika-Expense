@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddEmiForm } from '@/components/emis/add-emi-form';
@@ -19,6 +19,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SectionHeader } from '@/components/ui/section-header';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
+import { useToast } from '@/components/ui/toast';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppLock } from '@/contexts/app-lock-context';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
@@ -59,7 +60,6 @@ import {
   type OccurrenceStatus,
 } from '@/domain/emi-status';
 import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 import { localTodayYyyyMmDd } from '@/lib/date';
 import {
@@ -72,7 +72,7 @@ import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
 export default function EmisScreen() {
   const theme = useTheme();
-  const reducedMotion = useReducedMotion();
+  const { showToast } = useToast();
   const { hasPin } = useAppLock();
   const { dataRevision, notifyDataChanged } = useAppPreferences();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
@@ -101,6 +101,18 @@ export default function EmisScreen() {
   const [confirmCompleteTarget, setConfirmCompleteTarget] =
     useState<EmiSchedule | null>(null);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [confirmPayTarget, setConfirmPayTarget] =
+    useState<EmiOccurrenceRow | null>(null);
+  const [isPaying, setIsPaying] = useState(false);
+  const [confirmUnpayTarget, setConfirmUnpayTarget] =
+    useState<EmiOccurrenceRow | null>(null);
+  const [isUnpaying, setIsUnpaying] = useState(false);
+  const [confirmPauseTarget, setConfirmPauseTarget] =
+    useState<EmiSchedule | null>(null);
+  const [isPausing, setIsPausing] = useState(false);
+  const [confirmResumeTarget, setConfirmResumeTarget] =
+    useState<EmiSchedule | null>(null);
+  const [isResuming, setIsResuming] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   const [showPast, setShowPast] = useState(false);
 
@@ -180,7 +192,6 @@ export default function EmisScreen() {
       const past: EmiOccurrenceRow[] = [];
 
       for (const schedule of schedules) {
-        if (schedule.status === 'completed') continue;
         const occurrences = generateOccurrences(
           {
             startDate: schedule.startDate,
@@ -199,7 +210,7 @@ export default function EmisScreen() {
           const row: EmiOccurrenceRow = { schedule, occurrence: occ, status };
           if (status === 'paid' || status === 'skipped') {
             past.push(row);
-          } else {
+          } else if (schedule.status !== 'completed') {
             active.push(row);
           }
         }
@@ -273,6 +284,35 @@ export default function EmisScreen() {
     }
   }
 
+  async function handleConfirmPause() {
+    if (!confirmPauseTarget || isPausing) return;
+    setIsPausing(true);
+    try {
+      await handleSetStatus(confirmPauseTarget.id, 'paused');
+      showToast(`"${confirmPauseTarget.name}" paused.`, 'info');
+      setConfirmPauseTarget(null);
+    } finally {
+      setIsPausing(false);
+    }
+  }
+
+  async function handleConfirmResume() {
+    if (!confirmResumeTarget || isResuming) return;
+    const target = confirmResumeTarget;
+    const wasCompleted = target.status === 'completed';
+    setIsResuming(true);
+    try {
+      await handleSetStatus(target.id, 'active');
+      showToast(
+        wasCompleted ? `"${target.name}" reopened.` : `"${target.name}" resumed.`,
+        'positive',
+      );
+      setConfirmResumeTarget(null);
+    } finally {
+      setIsResuming(false);
+    }
+  }
+
   async function handleConfirmComplete() {
     if (!confirmCompleteTarget || isCompleting) return;
     setIsCompleting(true);
@@ -305,7 +345,10 @@ export default function EmisScreen() {
     refresh();
   }
 
-  async function handleMarkPaid(row: EmiOccurrenceRow): Promise<void> {
+  async function handleConfirmPay(): Promise<void> {
+    if (!confirmPayTarget || isPaying) return;
+    const row = confirmPayTarget;
+    setIsPaying(true);
     setActionError(null);
     try {
       await transactionRepository.createEmiPayment({
@@ -319,14 +362,45 @@ export default function EmisScreen() {
         row.schedule.id,
         row.occurrence.occurrenceNumber,
       ).catch(() => {});
+      setConfirmPayTarget(null);
+      showToast('EMI marked as paid.', 'positive');
       notifyDataChanged();
       await refresh();
     } catch (cause) {
+      setConfirmPayTarget(null);
       setActionError(
         cause instanceof Error
           ? cause.message
           : 'Unable to mark this EMI instalment as paid.',
       );
+    } finally {
+      setIsPaying(false);
+    }
+  }
+
+  async function handleConfirmUnpay(): Promise<void> {
+    if (!confirmUnpayTarget || isUnpaying) return;
+    const row = confirmUnpayTarget;
+    setIsUnpaying(true);
+    setActionError(null);
+    try {
+      await transactionRepository.undoEmiPayment({
+        scheduleId: row.schedule.id,
+        occurrenceNumber: row.occurrence.occurrenceNumber,
+      });
+      setConfirmUnpayTarget(null);
+      showToast('Payment reversed — marked unpaid.', 'info');
+      notifyDataChanged();
+      await refresh();
+    } catch (cause) {
+      setConfirmUnpayTarget(null);
+      setActionError(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to mark this EMI instalment as unpaid.',
+      );
+    } finally {
+      setIsUnpaying(false);
     }
   }
 
@@ -346,7 +420,7 @@ export default function EmisScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.headerRow}>
             <View style={styles.headerText}>
-              <ThemedText type="heading">EMIs</ThemedText>
+              <ThemedText type="title">EMIs</ThemedText>
               <ThemedText
                 type="label"
                 themeColor="textSecondary"
@@ -431,7 +505,7 @@ export default function EmisScreen() {
                           row.schedule.sourceId
                         }
                         separated={index > 0}
-                        onMarkPaid={handleMarkPaid}
+                        onMarkPaid={setConfirmPayTarget}
                       />
                     ))}
                   </Card>
@@ -481,12 +555,8 @@ export default function EmisScreen() {
                         }
                         separated={index > 0}
                         onEdit={() => setEditTargetId(schedule.id)}
-                        onPause={() => {
-                          void handleSetStatus(schedule.id, 'paused');
-                        }}
-                        onResume={() => {
-                          void handleSetStatus(schedule.id, 'active');
-                        }}
+                        onPause={() => setConfirmPauseTarget(schedule)}
+                        onResume={() => setConfirmResumeTarget(schedule)}
                         onRequestComplete={() => setConfirmCompleteTarget(schedule)}
                       />
                     ))}
@@ -524,7 +594,8 @@ export default function EmisScreen() {
                             row.schedule.sourceId
                           }
                           separated={index > 0}
-                          onMarkPaid={handleMarkPaid}
+                          onMarkPaid={setConfirmPayTarget}
+                          onMarkUnpaid={setConfirmUnpayTarget}
                         />
                       ))}
                     </Card>
@@ -537,11 +608,92 @@ export default function EmisScreen() {
       </SafeAreaView>
 
       <ConfirmDialog
+        visible={confirmPayTarget !== null}
+        title="Mark EMI as paid?"
+        message={
+          confirmPayTarget
+            ? `Record ${formatAmount(confirmPayTarget.schedule.amountMinor, confirmPayTarget.schedule.currencyCode)} from ${sourceNameById.get(confirmPayTarget.schedule.sourceId) ?? 'your source'} for "${confirmPayTarget.schedule.name}"?`
+            : ''
+        }
+        confirmLabel={isPaying ? 'Marking…' : 'Mark paid'}
+        confirmVariant="primary"
+        busy={isPaying}
+        onCancel={() => setConfirmPayTarget(null)}
+        onConfirm={() => {
+          void handleConfirmPay();
+        }}
+      />
+
+      <ConfirmDialog
+        visible={confirmUnpayTarget !== null}
+        title="Mark EMI as unpaid?"
+        message={
+          confirmUnpayTarget
+            ? `Reverse the ${formatAmount(confirmUnpayTarget.schedule.amountMinor, confirmUnpayTarget.schedule.currencyCode)} payment for "${confirmUnpayTarget.schedule.name}" and move it back to Upcoming?`
+            : ''
+        }
+        confirmLabel={isUnpaying ? 'Reversing…' : 'Mark unpaid'}
+        busy={isUnpaying}
+        onCancel={() => setConfirmUnpayTarget(null)}
+        onConfirm={() => {
+          void handleConfirmUnpay();
+        }}
+      />
+
+      <ConfirmDialog
+        visible={confirmPauseTarget !== null}
+        title="Pause EMI?"
+        message={
+          confirmPauseTarget
+            ? `Pause "${confirmPauseTarget.name}"?\n\nThis pauses its reminder notifications and excludes it from upcoming EMI commitments and shortfall warnings until you resume it.`
+            : ''
+        }
+        confirmLabel={isPausing ? 'Pausing…' : 'Pause'}
+        confirmVariant="primary"
+        busy={isPausing}
+        onCancel={() => setConfirmPauseTarget(null)}
+        onConfirm={() => {
+          void handleConfirmPause();
+        }}
+      />
+
+      <ConfirmDialog
+        visible={confirmResumeTarget !== null}
+        title={
+          confirmResumeTarget?.status === 'completed'
+            ? 'Reopen EMI?'
+            : 'Resume EMI?'
+        }
+        message={
+          confirmResumeTarget
+            ? confirmResumeTarget.status === 'completed'
+              ? `Reopen "${confirmResumeTarget.name}"?\n\nThis reactivates the schedule, resumes reminder notifications, and includes its unpaid instalments in Upcoming and shortfall warnings.`
+              : `Resume "${confirmResumeTarget.name}"?\n\nThis resumes its reminder notifications and includes it in upcoming EMI commitments and shortfall warnings.`
+            : ''
+        }
+        confirmLabel={
+          confirmResumeTarget?.status === 'completed'
+            ? isResuming
+              ? 'Reopening…'
+              : 'Reopen'
+            : isResuming
+              ? 'Resuming…'
+              : 'Resume'
+        }
+        confirmVariant="primary"
+        busy={isResuming}
+        onCancel={() => setConfirmResumeTarget(null)}
+        onConfirm={() => {
+          void handleConfirmResume();
+        }}
+      />
+
+      <ConfirmDialog
         visible={confirmCompleteTarget !== null}
         title="Mark EMI as completed?"
         message={
           confirmCompleteTarget
-            ? `Mark "${confirmCompleteTarget.name}" as completed? This permanently closes the schedule and cancels its remaining reminders.`
+            ? `Mark "${confirmCompleteTarget.name}" as completed? Remaining reminders will be canceled, and past payments stay in Recent payments. You can reopen it anytime.`
             : ''
         }
         confirmLabel={isCompleting ? 'Completing…' : 'Mark completed'}
@@ -553,48 +705,36 @@ export default function EmisScreen() {
         }}
       />
 
-      <Modal
-        visible={isAddVisible}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setAddVisible(false)}>
-        {isAddVisible && (
-          <AddEmiForm
-            sources={sources}
-            onClose={() => setAddVisible(false)}
-            onSave={handleCreate}
-          />
-        )}
-      </Modal>
+      {isAddVisible && (
+        <AddEmiForm
+          sources={sources}
+          onClose={() => setAddVisible(false)}
+          onSave={handleCreate}
+        />
+      )}
 
-      <Modal
-        visible={editTarget !== null}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setEditTargetId(null)}>
-        {editTarget && (
-          <EditEmi
-            schedule={editTarget}
-            onClose={() => setEditTargetId(null)}
-            onSaved={(updated) => {
-              setEditTargetId(null);
-              if (updated) {
-                void rescheduleEmiSchedule({
-                  schedule: updated,
-                  sourceName: sourceNameById.get(updated.sourceId),
-                  paidOccurrences: paidKeys,
-                  enabled: reminderPrefs.emiRemindersEnabled,
-                  leadDays: reminderPrefs.emiLeadDays,
-                  reminderHour: reminderPrefs.reminderHour,
-                  redactAmounts: redactReminderAmounts,
-                }).catch(() => {});
-              }
-              notifyDataChanged();
-              refresh();
-            }}
-          />
-        )}
-      </Modal>
+      {editTarget && (
+        <EditEmi
+          schedule={editTarget}
+          onClose={() => setEditTargetId(null)}
+          onSaved={(updated) => {
+            setEditTargetId(null);
+            if (updated) {
+              void rescheduleEmiSchedule({
+                schedule: updated,
+                sourceName: sourceNameById.get(updated.sourceId),
+                paidOccurrences: paidKeys,
+                enabled: reminderPrefs.emiRemindersEnabled,
+                leadDays: reminderPrefs.emiLeadDays,
+                reminderHour: reminderPrefs.reminderHour,
+                redactAmounts: redactReminderAmounts,
+              }).catch(() => {});
+            }
+            notifyDataChanged();
+            refresh();
+          }}
+        />
+      )}
     </ThemedView>
   );
 }

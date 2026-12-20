@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PinSetupModal, type PinFlowMode } from '@/components/security/pin-setup-modal';
 import { AboutLimitationsModal } from '@/components/settings/about-limitations-modal';
+import { AppUpdateModal } from '@/components/settings/app-update-modal';
 import { RestoreConfirmationModal } from '@/components/settings/restore-confirmation-modal';
 import { SettingRow } from '@/components/settings/setting-row';
 import {
@@ -46,6 +47,10 @@ import {
   createCategoryPreferencesRepository,
   DEFAULT_EXPENSE_CATEGORIES,
 } from '@/database/repositories/category-preferences';
+import {
+  createIncomeCategoryPreferencesRepository,
+  DEFAULT_INCOME_CATEGORIES,
+} from '@/database/repositories/income-category-preferences';
 import type {
   HomeSnapshotTimeline,
   ThemePreference,
@@ -64,6 +69,11 @@ import {
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import type { AutoLockPolicy } from '@/domain/app-lock';
 import { parseMajorToMinor } from '@/lib/money';
+import type { AppUpdateRelease } from '@/domain/app-update';
+import {
+  checkForAppUpdate,
+  openAppUpdateDownload,
+} from '@/services/app-update';
 import { backupExportService } from '@/services/backup-export';
 import { exportTransactionsCsv } from '@/services/csv-export';
 import {
@@ -154,6 +164,10 @@ export default function SettingsScreen() {
     () => createCategoryPreferencesRepository(client),
     [client],
   );
+  const incomeCategoryRepository = useMemo(
+    () => createIncomeCategoryPreferencesRepository(client),
+    [client],
+  );
   const paymentMethodRepository = useMemo(
     () => createPaymentMethodPreferencesRepository(client),
     [client],
@@ -198,6 +212,10 @@ export default function SettingsScreen() {
 
   const [pinFlowMode, setPinFlowMode] = useState<PinFlowMode | null>(null);
   const [isAboutVisible, setIsAboutVisible] = useState(false);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<AppUpdateRelease | null>(
+    null,
+  );
   const [isUpdatingBiometrics, setIsUpdatingBiometrics] = useState(false);
   const [isUpdatingAutoLock, setIsUpdatingAutoLock] = useState(false);
   const [isUpdatingTheme, setIsUpdatingTheme] = useState(false);
@@ -210,6 +228,12 @@ export default function SettingsScreen() {
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [incomeCategories, setIncomeCategories] = useState<string[]>([
+    ...DEFAULT_INCOME_CATEGORIES,
+  ]);
+  const [newIncomeCategoryInput, setNewIncomeCategoryInput] = useState('');
+  const [isSavingIncomeCategory, setIsSavingIncomeCategory] = useState(false);
+  const [incomeCategoryError, setIncomeCategoryError] = useState<string | null>(null);
   const [monthlyBudgetMinor, setMonthlyBudgetMinor] = useState<number | null>(null);
   const [budgetInput, setBudgetInput] = useState('');
   const [isSavingBudget, setIsSavingBudget] = useState(false);
@@ -251,15 +275,17 @@ export default function SettingsScreen() {
         notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
         preferencesRepository.get(),
         categoryRepository.listAll(),
+        incomeCategoryRepository.listAll(),
         paymentMethodRepository.listAll(),
         budgetRepository.getMonthlyLimitMinor(),
         refreshBiometricStatus().catch(() => {}),
       ])
-        .then(([status, prefs, loadedCategories, loadedMethods, loadedBudget]) => {
+        .then(([status, prefs, loadedCategories, loadedIncomeCategories, loadedMethods, loadedBudget]) => {
           if (!active) return;
           setNotificationStatus(status);
           setReminderPrefs(prefs);
           setCategories(loadedCategories);
+          setIncomeCategories(loadedIncomeCategories);
           setPaymentMethods(loadedMethods);
           setMonthlyBudgetMinor(loadedBudget);
           setBudgetInput(loadedBudget !== null ? (loadedBudget / 100).toString() : '');
@@ -279,6 +305,7 @@ export default function SettingsScreen() {
     }, [
       preferencesRepository,
       categoryRepository,
+      incomeCategoryRepository,
       paymentMethodRepository,
       budgetRepository,
       refreshBiometricStatus,
@@ -540,6 +567,45 @@ export default function SettingsScreen() {
     }
   }
 
+  async function handleAddIncomeCategory() {
+    if (isSavingIncomeCategory || !newIncomeCategoryInput.trim()) return;
+    setIsSavingIncomeCategory(true);
+    setIncomeCategoryError(null);
+    try {
+      const updated = await incomeCategoryRepository.addCustom(newIncomeCategoryInput);
+      setIncomeCategories(updated);
+      setNewIncomeCategoryInput('');
+      showToast('Income category added.', 'positive');
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error ? cause.message : 'Unable to add income category.',
+        'destructive',
+      );
+    } finally {
+      setIsSavingIncomeCategory(false);
+    }
+  }
+
+  async function handleRemoveIncomeCategory(name: string) {
+    if (isSavingIncomeCategory) return;
+    setIsSavingIncomeCategory(true);
+    setIncomeCategoryError(null);
+    try {
+      const updated = await incomeCategoryRepository.removeCustom(name);
+      setIncomeCategories(updated);
+      showToast(`Removed "${name}".`, 'info');
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to remove income category.',
+        'destructive',
+      );
+    } finally {
+      setIsSavingIncomeCategory(false);
+    }
+  }
+
   async function handleAddPaymentMethod() {
     if (isSavingPaymentMethod || !newPaymentMethodInput.trim()) return;
     setIsSavingPaymentMethod(true);
@@ -576,6 +642,25 @@ export default function SettingsScreen() {
       );
     } finally {
       setIsSavingPaymentMethod(false);
+    }
+  }
+
+  async function handleCheckForUpdate() {
+    if (isCheckingUpdate) return;
+    setIsCheckingUpdate(true);
+    try {
+      const result = await checkForAppUpdate(appVersion);
+      if (result.status === 'update-available') {
+        setAvailableUpdate(result.release);
+      } else if (result.status === 'up-to-date') {
+        showToast(`You're up to date (v${result.currentVersion}).`, 'positive');
+      } else if (result.status === 'unconfigured') {
+        showToast('Set expo.extra.githubRepo in app.json to enable update checks.', 'info');
+      } else {
+        showToast(result.message, 'destructive');
+      }
+    } finally {
+      setIsCheckingUpdate(false);
     }
   }
 
@@ -905,11 +990,29 @@ export default function SettingsScreen() {
                     onRemovePaymentMethod={(name) => {
                       void handleRemovePaymentMethod(name);
                     }}
+                    incomeCategories={incomeCategories}
+                    newIncomeCategoryInput={newIncomeCategoryInput}
+                    isSavingIncomeCategory={isSavingIncomeCategory}
+                    incomeCategoryError={incomeCategoryError}
+                    onChangeNewIncomeCategory={(value) => {
+                      setNewIncomeCategoryInput(value);
+                      setIncomeCategoryError(null);
+                    }}
+                    onAddIncomeCategory={() => {
+                      void handleAddIncomeCategory();
+                    }}
+                    onRemoveIncomeCategory={(name) => {
+                      void handleRemoveIncomeCategory(name);
+                    }}
                   />
                 </>
               ) : (
                 <SettingsAboutSection
                   version={appVersion}
+                  isCheckingUpdate={isCheckingUpdate}
+                  onCheckUpdate={() => {
+                    void handleCheckForUpdate();
+                  }}
                   onOpenAbout={() => setIsAboutVisible(true)}
                 />
               )}
@@ -962,6 +1065,17 @@ export default function SettingsScreen() {
           onClose={() => setIsAboutVisible(false)}
         />
       )}
+      <AppUpdateModal
+        visible={availableUpdate !== null}
+        currentVersion={appVersion}
+        release={availableUpdate}
+        onDownload={(release) => {
+          void openAppUpdateDownload(release).catch(() => {
+            showToast('Unable to open the download link.', 'destructive');
+          });
+        }}
+        onClose={() => setAvailableUpdate(null)}
+      />
     </ThemedView>
   );
 }

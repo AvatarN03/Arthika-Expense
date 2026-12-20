@@ -176,6 +176,39 @@ export function formatCompactMinor(minor: number, currencyCode: string): string 
   return `${sign}${symbol}${formattedNumber}${matched.suffix}`;
 }
 
+/**
+ * Formats a live decimal text input with locale-appropriate thousands commas
+ * (e.g. `1,00,000.50` for INR, `100,000.50` for USD/CAD) while preserving
+ * trailing decimal points during typing.
+ */
+export function formatLiveAmountInput(raw: string, currencyCode: string): string {
+  const cleaned = raw.replace(/[^\d.]/g, '');
+  if (!cleaned) return '';
+
+  const firstDot = cleaned.indexOf('.');
+  const hasDot = firstDot !== -1;
+  const intDigits = hasDot ? cleaned.slice(0, firstDot) : cleaned;
+  const decDigits = hasDot
+    ? cleaned
+        .slice(firstDot + 1)
+        .replace(/\./g, '')
+        .slice(0, 2)
+    : '';
+
+  if (!intDigits && hasDot) {
+    return `0.${decDigits}`;
+  }
+  const normalizedInt = intDigits.replace(/^0+(?=\d)/, '');
+  const numericInt = Number(normalizedInt || '0');
+  const formattedInt = Number.isSafeInteger(numericInt)
+    ? new Intl.NumberFormat(resolveCurrencyLocale(currencyCode), {
+        maximumFractionDigits: 0,
+      }).format(numericInt)
+    : normalizedInt;
+
+  return hasDot ? `${formattedInt}.${decDigits}` : formattedInt;
+}
+
 export function formatCompactDisplayMinor(
   minor: number,
   currencyCode: string,

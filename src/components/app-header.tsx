@@ -11,6 +11,7 @@ import { Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
+import { createDismissedNotificationsRepository } from '@/database/repositories/dismissed-notifications';
 import {
   createEmiScheduleRepository,
   type EmiSchedule,
@@ -47,6 +48,10 @@ export function AppHeader() {
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const dismissedRepository = useMemo(
+    () => createDismissedNotificationsRepository(client),
+    [client],
+  );
 
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
@@ -55,6 +60,9 @@ export function AppHeader() {
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
   const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState | null>(null);
   const [isNotificationsVisible, setNotificationsVisible] = useState(false);
+  const [dismissedNotificationIds, setDismissedNotificationIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const loadHeaderNotifications = useCallback(
     (isCancelled?: () => boolean) => {
@@ -64,22 +72,30 @@ export function AppHeader() {
         emiRepository.list({ status: 'active' }),
         transactionRepository.listAllEmiPayments(),
         preferencesRepository.get(),
+        dismissedRepository.list(),
         notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
       ])
-        .then(([sourceList, entries, schedules, payments, prefs, permission]) => {
+        .then(([sourceList, entries, schedules, payments, prefs, dismissedIds, permission]) => {
           if (isCancelled?.()) return;
           setSources(sourceList);
           setLedgerEntries(entries);
           setActiveSchedules(schedules);
           setEmiPayments(payments);
           setReminderPrefs(prefs);
+          setDismissedNotificationIds(new Set(dismissedIds));
           setNotificationStatus(permission);
         })
         .catch(() => {
           // Keep existing badge state on transient errors.
         });
     },
-    [sourceRepository, transactionRepository, emiRepository, preferencesRepository],
+    [
+      sourceRepository,
+      transactionRepository,
+      emiRepository,
+      preferencesRepository,
+      dismissedRepository,
+    ],
   );
 
   useEffect(() => {
@@ -103,8 +119,17 @@ export function AppHeader() {
         reminderPreferences: reminderPrefs,
         permissionStatus: notificationStatus,
         today,
-      }),
-    [activeSchedules, sources, ledgerEntries, paidKeys, reminderPrefs, notificationStatus, today],
+      }).filter((item) => !dismissedNotificationIds.has(item.id)),
+    [
+      activeSchedules,
+      sources,
+      ledgerEntries,
+      paidKeys,
+      reminderPrefs,
+      notificationStatus,
+      today,
+      dismissedNotificationIds,
+    ],
   );
 
   return (
@@ -143,8 +168,19 @@ export function AppHeader() {
                 ]}>
                 <AppIcon name="bell" size={19} colorKey="primary" />
                 {notificationItems.length > 0 && (
-                  <View style={[styles.badgeCount, { backgroundColor: theme.primary }]}>
-                    <ThemedText type="label" themeColor="primaryForeground" style={styles.badgeCountText}>
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.badgeCount,
+                      {
+                        backgroundColor: theme.primary,
+                        borderColor: theme.background,
+                      },
+                    ]}>
+                    <ThemedText
+                      type="label"
+                      themeColor="primaryForeground"
+                      style={styles.badgeCountText}>
                       {notificationItems.length > 9 ? '9+' : notificationItems.length}
                     </ThemedText>
                   </View>
@@ -191,6 +227,14 @@ export function AppHeader() {
         visible={isNotificationsVisible}
         items={notificationItems}
         onClose={() => setNotificationsVisible(false)}
+        onDismissItem={(id) => {
+          setDismissedNotificationIds((prev) => {
+            const next = new Set(prev);
+            next.add(id);
+            return next;
+          });
+          void dismissedRepository.dismiss(id).catch(() => {});
+        }}
         onNavigate={(route) => {
           if (route === '/settings') {
             appRouter.push('/settings');
@@ -239,23 +283,29 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   iconButton: {
-    minWidth: 42,
-    minHeight: 42,
-    paddingHorizontal: Spacing.one + 2,
+    width: 40,
+    height: 40,
     borderRadius: Radii.pill,
     backgroundColor: 'transparent',
-    flexDirection: 'row',
-    gap: 4,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
   badgeCount: {
-    minWidth: 18,
-    height: 18,
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
     borderRadius: Radii.pill,
-    paddingHorizontal: 5,
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeCountText: { fontSize: 11, lineHeight: 14 },
+  badgeCountText: {
+    fontSize: 9,
+    lineHeight: 11,
+    includeFontPadding: false,
+  },
 });

@@ -1,21 +1,35 @@
-import { useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { ModalFormScaffold } from "@/components/ui/modal-sheet";
-import { Spacing } from "@/constants/theme";
-import { usePrivacy } from "@/contexts/privacy-context";
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useToast } from '@/components/ui/toast';
+import { FontFamilies, Radii, Spacing } from '@/constants/theme';
+import { usePrivacy } from '@/contexts/privacy-context';
+import { useDatabase } from '@/database/database-provider';
 import {
   createEmiScheduleRepository,
   type EmiSchedule,
   type UpdateEmiSchedule,
-} from "@/database/repositories/emi-schedules";
-import { useDatabase } from "@/database/database-provider";
-import { parseMajorToMinor } from "@/lib/money";
+} from '@/database/repositories/emi-schedules';
+import { EMI_FREQUENCY_LABELS } from '@/domain/transaction-presentation';
+import { useTheme } from '@/hooks/use-theme';
+import { formatYyyyMmDdCompact } from '@/lib/date';
+import {
+  formatLiveAmountInput,
+  getCurrencySymbol,
+  parseMajorToMinor,
+} from '@/lib/money';
 
-import { ThemedText } from "../themed-text";
+import { ThemedText } from '../themed-text';
 
 type EditEmiProps = {
   schedule: EmiSchedule;
@@ -23,50 +37,56 @@ type EditEmiProps = {
   onSaved: (updated: EmiSchedule | null) => void;
 };
 
+/**
+ * Interactive 78% bottom drawer for editing an EMI schedule's name, instalment
+ * amount (auto-focused with live comma formatting), and optional total count.
+ */
 export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
+  const theme = useTheme();
+  const { showToast } = useToast();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createEmiScheduleRepository(client), [client]);
 
+  const currencySymbol = getCurrencySymbol(schedule.currencyCode);
   const [name, setName] = useState(schedule.name);
-  const [amount, setAmount] = useState((schedule.amountMinor / 100).toFixed(2));
-  const [totalOccurrences, setTotalOccurrences] = useState(
-    schedule.totalOccurrences !== null ? String(schedule.totalOccurrences) : "",
+  const [amount, setAmount] = useState(() =>
+    formatLiveAmountInput(
+      String(schedule.amountMinor / 100),
+      schedule.currencyCode,
+    ),
   );
-  const [notes, setNotes] = useState(schedule.notes ?? "");
+  const [totalOccurrences, setTotalOccurrences] = useState(
+    schedule.totalOccurrences !== null ? String(schedule.totalOccurrences) : '',
+  );
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-
-  const freqLabel: Record<string, string> = {
-    monthly: "Monthly",
-    weekly: "Weekly",
-    quarterly: "Quarterly",
-  };
 
   async function handleSave() {
     if (isSaving) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
-      setError("EMI name is required.");
+      setError('EMI name is required.');
       return;
     }
     let amountMinor: number;
     try {
       amountMinor = parseMajorToMinor(amount);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Enter a valid amount.");
+      setError(cause instanceof Error ? cause.message : 'Enter a valid amount.');
       return;
     }
     if (amountMinor <= 0) {
-      setError("Amount must be greater than zero.");
+      setError('Amount must be greater than zero.');
       return;
     }
     let occurrences: number | null = null;
     if (totalOccurrences.trim()) {
       const parsed = parseInt(totalOccurrences.trim(), 10);
       if (!Number.isInteger(parsed) || parsed < 1) {
-        setError("Total instalments must be a positive whole number, or leave blank for indefinite.");
+        setError(
+          'Total instalments must be a positive whole number, or leave blank for ongoing.',
+        );
         return;
       }
       occurrences = parsed;
@@ -75,118 +95,212 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
       name: trimmedName,
       amountMinor,
       totalOccurrences: occurrences,
-      notes: notes.trim() || null,
+      notes: schedule.notes,
     };
     setIsSaving(true);
     setError(null);
     try {
       const updated = await repository.updateDetails(schedule.id, update);
-      setSaved(true);
+      showToast('EMI updated.', 'positive');
       onSaved(updated);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to save changes.");
+      setError(cause instanceof Error ? cause.message : 'Unable to save changes.');
     } finally {
       setIsSaving(false);
     }
   }
 
   return (
-    <ModalFormScaffold
+    <BottomDrawerSheet
+      visible
       title="Edit EMI"
       subtitle={schedule.name}
-      onClose={onClose}
-      closeDisabled={isSaving}>
-      <Card style={styles.infoCard}>
-        <View style={styles.infoRow}>
-          <ThemedText type="small" themeColor="textSecondary">Frequency</ThemedText>
-          <ThemedText type="smallBold">{freqLabel[schedule.frequency] ?? schedule.frequency}</ThemedText>
-        </View>
-        <View style={styles.infoRow}>
-          <ThemedText type="small" themeColor="textSecondary">Start date</ThemedText>
-          <ThemedText type="smallBold">{schedule.startDate}</ThemedText>
-        </View>
-        <View style={styles.infoRow}>
-          <ThemedText type="small" themeColor="textSecondary">Current amount</ThemedText>
-          <ThemedText
-            type="smallBold"
-            style={styles.tabularAmount}
-            accessibilityLabel={isPrivacyEnabled ? "Amount hidden" : undefined}>
-            {formatAmount(schedule.amountMinor, schedule.currencyCode)}
-          </ThemedText>
-        </View>
-        <ThemedText type="small" themeColor="textSecondary">
-          Frequency and start date cannot be changed.
-        </ThemedText>
-      </Card>
+      heightPct="78%"
+      closeDisabled={isSaving}
+      onClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}>
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
+          <View
+            style={[
+              styles.infoCard,
+              {
+                backgroundColor: theme.backgroundElement,
+                borderColor: theme.border,
+              },
+            ]}>
+            <View style={styles.infoRow}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Frequency
+              </ThemedText>
+              <ThemedText type="smallBold">
+                {EMI_FREQUENCY_LABELS[schedule.frequency] ?? schedule.frequency}
+              </ThemedText>
+            </View>
+            <View style={styles.infoRow}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Start date
+              </ThemedText>
+              <ThemedText type="smallBold">
+                {formatYyyyMmDdCompact(schedule.startDate)}
+              </ThemedText>
+            </View>
+            <View style={styles.infoRow}>
+              <ThemedText type="small" themeColor="textSecondary">
+                Current amount
+              </ThemedText>
+              <ThemedText
+                type="smallBold"
+                style={styles.tabularAmount}
+                accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                {formatAmount(schedule.amountMinor, schedule.currencyCode)}
+              </ThemedText>
+            </View>
+            <ThemedText type="label" themeColor="textSecondary">
+              Frequency and start date cannot be changed.
+            </ThemedText>
+          </View>
 
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Name</ThemedText>
-        <Input
-          value={name}
-          onChangeText={(v) => { setName(v); setError(null); setSaved(false); }}
-          editable={!isSaving}
-          placeholder="EMI name"
-          accessibilityLabel="EMI name"
-        />
-      </View>
+          <View
+            style={[
+              styles.amountCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+              },
+            ]}>
+            <ThemedText type="label" themeColor="textSecondary">
+              Instalment amount
+            </ThemedText>
+            <View style={styles.amountRow}>
+              <ThemedText
+                type="title"
+                themeColor="primary"
+                style={styles.currencySymbol}>
+                {currencySymbol}
+              </ThemedText>
+              <TextInput
+                value={amount}
+                onChangeText={(v) => {
+                  setAmount(formatLiveAmountInput(v, schedule.currencyCode));
+                  setError(null);
+                }}
+                editable={!isSaving}
+                autoFocus
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+                placeholderTextColor={theme.textSecondary}
+                selectionColor={theme.primary}
+                accessibilityLabel="Instalment amount"
+                style={[styles.amountInput, { color: theme.text }]}
+              />
+            </View>
+          </View>
 
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Instalment amount</ThemedText>
-        <Input
-          value={amount}
-          onChangeText={(v) => { setAmount(v); setError(null); setSaved(false); }}
-          editable={!isSaving}
-          keyboardType="decimal-pad"
-          placeholder="0.00"
-          accessibilityLabel="Instalment amount"
-        />
-      </View>
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label" themeColor="textSecondary">
+              Name
+            </ThemedText>
+            <Input
+              value={name}
+              onChangeText={(v) => {
+                setName(v);
+                setError(null);
+              }}
+              editable={!isSaving}
+              placeholder="EMI name"
+              accessibilityLabel="EMI name"
+            />
+          </View>
 
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Total instalments (optional)</ThemedText>
-        <Input
-          value={totalOccurrences}
-          onChangeText={(v) => { setTotalOccurrences(v); setError(null); setSaved(false); }}
-          editable={!isSaving}
-          keyboardType="number-pad"
-          placeholder="Leave blank for indefinite"
-          accessibilityLabel="Total instalments"
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          Leave blank if the commitment has no fixed end.
-        </ThemedText>
-      </View>
+          <View style={styles.fieldGroup}>
+            <ThemedText type="label" themeColor="textSecondary">
+              Total instalments (optional)
+            </ThemedText>
+            <Input
+              value={totalOccurrences}
+              onChangeText={(v) => {
+                setTotalOccurrences(v);
+                setError(null);
+              }}
+              editable={!isSaving}
+              keyboardType="number-pad"
+              placeholder="Leave blank for ongoing"
+              accessibilityLabel="Total instalments"
+            />
+          </View>
 
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Notes (optional)</ThemedText>
-        <Input
-          value={notes}
-          onChangeText={(v) => { setNotes(v); setError(null); setSaved(false); }}
-          editable={!isSaving}
-          placeholder="Any notes about this EMI?"
-          accessibilityLabel="Notes"
-        />
-      </View>
+          {error && (
+            <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+              {error}
+            </ThemedText>
+          )}
 
-      {error && (
-        <ThemedText themeColor="destructive" accessibilityRole="alert">{error}</ThemedText>
-      )}
-      {saved && (
-        <ThemedText themeColor="positive" accessibilityRole="alert">Changes saved.</ThemedText>
-      )}
-
-      <Button
-        label={isSaving ? "Saving..." : saved ? "Saved" : "Save changes"}
-        onPress={handleSave}
-        disabled={isSaving || saved}
-      />
-    </ModalFormScaffold>
+          <View style={styles.footer}>
+            <Button
+              label={isSaving ? 'Saving…' : 'Save changes'}
+              onPress={() => {
+                void handleSave();
+              }}
+              disabled={isSaving}
+            />
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BottomDrawerSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  infoCard: { gap: Spacing.two },
-  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  fieldGroup: { gap: Spacing.two },
-  tabularAmount: { fontVariant: ["tabular-nums"] },
+  flex: { flex: 1 },
+  body: {
+    padding: Spacing.three,
+    gap: Spacing.three,
+    paddingBottom: Spacing.four,
+  },
+  infoCard: {
+    borderRadius: Radii.medium,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: Spacing.three,
+    gap: Spacing.one + 2,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  amountCard: {
+    borderRadius: Radii.large,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  currencySymbol: {
+    fontSize: 28,
+    lineHeight: 34,
+  },
+  amountInput: {
+    flex: 1,
+    fontFamily: FontFamilies.bold,
+    fontSize: 32,
+    lineHeight: 38,
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 4,
+  },
+  fieldGroup: {
+    gap: Spacing.one + 2,
+  },
+  footer: {
+    paddingTop: Spacing.one,
+  },
+  tabularAmount: { fontVariant: ['tabular-nums'] },
 });

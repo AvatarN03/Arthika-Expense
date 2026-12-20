@@ -42,7 +42,7 @@ export function SelectDropdown({
 
   return (
     <View style={styles.fieldGroup}>
-      <ThemedText type="label">{label}</ThemedText>
+      {label ? <ThemedText type="label">{label}</ThemedText> : null}
       <Pressable
         onPress={() => setOpen(true)}
         disabled={disabled || options.length === 0}

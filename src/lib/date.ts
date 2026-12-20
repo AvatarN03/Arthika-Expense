@@ -89,17 +89,16 @@ export function formatIsoDateMedium(isoString: string): string {
   });
 }
 
-/** Formats an ISO timestamp into a local date and time string. */
+/** Formats an ISO timestamp into a compact local 24-hour date and time string like `"20 Dec, '26 · 14:30"`. */
 export function formatIsoDateTime(isoString: string): string {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return isoString;
-  return date.toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  const month = date.toLocaleString('en-US', { month: 'short' });
+  const day = date.getDate();
+  const shortYear = String(date.getFullYear()).slice(-2);
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${day} ${month}, '${shortYear} · ${hours}:${minutes}`;
 }
 
 /** Formats a `YYYY-MM-DD` calendar date as `"19 Dec"` without timezone day shifts. */
@@ -125,6 +124,20 @@ export function formatYyyyMmDdMedium(yyyyMmDd: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   });
+}
+
+/** Formats a `YYYY-MM-DD` calendar date as `"20 Dec, '26"` without timezone day shifts. */
+export function formatYyyyMmDdCompact(yyyyMmDd: string): string {
+  const parts = parseValidYyyyMmDd(yyyyMmDd);
+  if (!parts) return yyyyMmDd;
+  const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
+  const dayMonth = date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
+  const shortYear = String(parts.year % 100).padStart(2, '0');
+  return `${dayMonth}, '${shortYear}`;
 }
 
 /** Builds a 7-column Sun–Sat calendar grid (1-based days, `null` for padding). */

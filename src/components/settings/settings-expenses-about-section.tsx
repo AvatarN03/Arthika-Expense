@@ -11,6 +11,10 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Spacing } from '@/constants/theme';
 import { DEFAULT_EXPENSE_CATEGORIES } from '@/database/repositories/category-preferences';
+import {
+  DEFAULT_INCOME_CATEGORIES,
+  MAX_TOTAL_INCOME_CATEGORIES,
+} from '@/database/repositories/income-category-preferences';
 import { DEFAULT_PAYMENT_METHODS } from '@/database/repositories/payment-method-preferences';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -158,10 +162,17 @@ type SettingsExpensesSectionProps = {
   onChangeNewPaymentMethod: (value: string) => void;
   onAddPaymentMethod: () => void;
   onRemovePaymentMethod: (name: string) => void;
+  incomeCategories: readonly string[];
+  newIncomeCategoryInput: string;
+  isSavingIncomeCategory: boolean;
+  incomeCategoryError: string | null;
+  onChangeNewIncomeCategory: (value: string) => void;
+  onAddIncomeCategory: () => void;
+  onRemoveIncomeCategory: (name: string) => void;
 };
 
 /**
- * Custom expense category and payment method managers for Settings.
+ * Custom expense category, income category, and payment method managers for Settings.
  */
 export function SettingsExpensesSection({
   categories,
@@ -178,6 +189,13 @@ export function SettingsExpensesSection({
   onChangeNewPaymentMethod,
   onAddPaymentMethod,
   onRemovePaymentMethod,
+  incomeCategories,
+  newIncomeCategoryInput,
+  isSavingIncomeCategory,
+  incomeCategoryError,
+  onChangeNewIncomeCategory,
+  onAddIncomeCategory,
+  onRemoveIncomeCategory,
 }: SettingsExpensesSectionProps) {
   return (
     <View style={settingsSharedStyles.section}>
@@ -196,6 +214,23 @@ export function SettingsExpensesSection({
           onChangeNewValue={onChangeNewCategory}
           onAdd={onAddCategory}
           onRemove={onRemoveCategory}
+        />
+
+        <CustomListEditorBlock
+          title="Income categories"
+          subtitle="Available in the Add Income category dropdown"
+          builtInItems={DEFAULT_INCOME_CATEGORIES}
+          items={incomeCategories}
+          maxTotal={MAX_TOTAL_INCOME_CATEGORIES}
+          newValue={newIncomeCategoryInput}
+          isSaving={isSavingIncomeCategory}
+          error={incomeCategoryError}
+          placeholder="Add custom income category"
+          removeLabelPrefix="Remove custom income category"
+          separated
+          onChangeNewValue={onChangeNewIncomeCategory}
+          onAdd={onAddIncomeCategory}
+          onRemove={onRemoveIncomeCategory}
         />
 
         <CustomListEditorBlock
@@ -221,20 +256,32 @@ export function SettingsExpensesSection({
 
 type SettingsAboutSectionProps = {
   version: string;
+  isCheckingUpdate?: boolean;
+  onCheckUpdate: () => void;
   onOpenAbout: () => void;
 };
 
 /**
- * App version and local-only limitations info section for Settings.
+ * App version, GitHub APK update check, and local-only limitations section for Settings.
  */
 export function SettingsAboutSection({
   version,
+  isCheckingUpdate = false,
+  onCheckUpdate,
   onOpenAbout,
 }: SettingsAboutSectionProps) {
   return (
     <View style={settingsSharedStyles.section}>
       <Card style={settingsSharedStyles.group}>
         <SettingRow title="Version" icon="info" value={version} />
+        <SettingRow
+          title={isCheckingUpdate ? 'Checking for updates…' : 'Check for updates'}
+          subtitle="Fetch the latest APK release from GitHub"
+          icon="sync"
+          separated
+          disabled={isCheckingUpdate}
+          onPress={onCheckUpdate}
+        />
         <SettingRow
           title="Local data & limitations"
           subtitle="Offline SQLite storage, backup scope, and MVP limits"

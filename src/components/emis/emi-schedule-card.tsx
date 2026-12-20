@@ -1,6 +1,8 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Radii, Spacing } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
 import type { EmiSchedule } from '@/database/repositories/emi-schedules';
@@ -18,8 +20,8 @@ type EmiScheduleCardProps = {
 };
 
 /**
- * Compact EMI schedule row rendered inside a grouped Card with inline Edit, Pause/Resume,
- * and Complete actions.
+ * Compact EMI schedule row matching the Sources list pattern, with a clean
+ * overflow menu for Edit, Pause/Resume, and Complete actions.
  */
 export function EmiScheduleCard({
   schedule,
@@ -32,13 +34,14 @@ export function EmiScheduleCard({
 }: EmiScheduleCardProps) {
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const frequencyLabel =
     EMI_FREQUENCY_LABELS[schedule.frequency] ?? schedule.frequency;
   const countLabel =
     schedule.totalOccurrences !== null
       ? `${schedule.totalOccurrences} instalments`
-      : 'Indefinite';
+      : 'Ongoing';
 
   const statusTagLabel =
     schedule.status === 'paused'
@@ -47,41 +50,117 @@ export function EmiScheduleCard({
         ? 'Completed'
         : null;
 
-  return (
-    <View
-      style={[
-        styles.row,
-        separated && {
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: theme.border,
-        },
-      ]}>
-      <View style={styles.topLine}>
-        <View style={styles.titleGroup}>
-          <ThemedText type="smallBold" numberOfLines={1} style={styles.nameText}>
-            {schedule.name}
-          </ThemedText>
-          {statusTagLabel && (
-            <View
-              style={[
-                styles.statusTag,
-                {
-                  backgroundColor:
-                    schedule.status === 'completed'
-                      ? theme.backgroundSelected
-                      : theme.backgroundElement,
+  const actions: {
+    key: string;
+    icon: AppIconName;
+    label: string;
+    tone: 'text' | 'primary' | 'destructive';
+    onPress: () => void;
+  }[] =
+    schedule.status === 'completed'
+      ? [
+          {
+            key: 'reopen',
+            icon: 'sync',
+            label: 'Reopen',
+            tone: 'primary',
+            onPress: () => {
+              setMenuOpen(false);
+              onResume();
+            },
+          },
+        ]
+      : [
+          {
+            key: 'edit',
+            icon: 'settings',
+            label: 'Edit',
+            tone: 'text',
+            onPress: () => {
+              setMenuOpen(false);
+              onEdit();
+            },
+          },
+          schedule.status === 'active'
+            ? {
+                key: 'pause',
+                icon: 'adjustment',
+                label: 'Pause',
+                tone: 'text',
+                onPress: () => {
+                  setMenuOpen(false);
+                  onPause();
                 },
-              ]}>
-              <ThemedText
-                type="label"
-                themeColor={
-                  schedule.status === 'completed' ? 'positive' : 'warning'
-                }
-                style={styles.statusTagText}>
-                {statusTagLabel}
-              </ThemedText>
-            </View>
-          )}
+              }
+            : {
+                key: 'resume',
+                icon: 'sync',
+                label: 'Resume',
+                tone: 'primary',
+                onPress: () => {
+                  setMenuOpen(false);
+                  onResume();
+                },
+              },
+          {
+            key: 'complete',
+            icon: 'calendar',
+            label: 'Mark completed',
+            tone: 'text',
+            onPress: () => {
+              setMenuOpen(false);
+              onRequestComplete();
+            },
+          },
+        ];
+
+  return (
+    <>
+      <View
+        style={[
+          styles.rowWrap,
+          separated && {
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: theme.border,
+          },
+        ]}>
+        <View style={styles.rowMain}>
+          <View style={styles.titleGroup}>
+            <ThemedText type="smallBold" numberOfLines={1} style={styles.nameText}>
+              {schedule.name}
+            </ThemedText>
+            {statusTagLabel && (
+              <View
+                style={[
+                  styles.statusTag,
+                  {
+                    backgroundColor:
+                      schedule.status === 'completed'
+                        ? theme.backgroundSelected
+                        : theme.backgroundElement,
+                  },
+                ]}>
+                <ThemedText
+                  type="label"
+                  themeColor={
+                    schedule.status === 'completed' ? 'positive' : 'warning'
+                  }
+                  style={styles.statusTagText}>
+                  {statusTagLabel}
+                </ThemedText>
+              </View>
+            )}
+          </View>
+
+          <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+            {`${sourceName} · ${frequencyLabel} · ${countLabel}`}
+          </ThemedText>
+
+          {schedule.notes ? (
+            <ThemedText type="label" themeColor="textSecondary" numberOfLines={2}>
+              {schedule.notes}
+            </ThemedText>
+          ) : null}
         </View>
 
         <ThemedText
@@ -90,119 +169,120 @@ export function EmiScheduleCard({
           accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
           {formatAmount(schedule.amountMinor, schedule.currencyCode)}
         </ThemedText>
+
+        <Pressable
+          onPress={() => setMenuOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Actions for ${schedule.name}`}
+          style={({ pressed }) => [
+            styles.menuButton,
+            pressed && { backgroundColor: theme.backgroundElement },
+          ]}>
+          <AppIcon name="more" size={18} colorKey="textSecondary" />
+        </Pressable>
       </View>
 
-      <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
-        {`${sourceName} · ${frequencyLabel} · ${countLabel}`}
-      </ThemedText>
-
-      {schedule.notes ? (
-        <ThemedText type="label" themeColor="textSecondary" numberOfLines={2}>
-          {schedule.notes}
-        </ThemedText>
-      ) : null}
-
-      {schedule.status !== 'completed' && (
-        <View style={styles.actionsRow}>
+      <Modal
+        visible={menuOpen}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}>
+        <Pressable
+          style={[styles.menuBackdrop, { backgroundColor: theme.scrim }]}
+          onPress={() => setMenuOpen(false)}>
           <Pressable
-            onPress={onEdit}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${schedule.name}`}
-            hitSlop={{ top: 6, bottom: 6 }}
-            style={({ pressed }) => [
-              styles.actionChip,
-              {
-                borderColor: theme.border,
-                backgroundColor: theme.surface,
-              },
-              pressed && styles.pressed,
+            onPress={(e) => e.stopPropagation()}
+            style={[
+              styles.menuCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
             ]}>
-            <ThemedText type="label" themeColor="primary" style={styles.actionText}>
-              Edit
-            </ThemedText>
-          </Pressable>
-
-          {schedule.status === 'active' && (
-            <Pressable
-              onPress={onPause}
-              accessibilityRole="button"
-              accessibilityLabel={`Pause ${schedule.name}`}
-              hitSlop={{ top: 6, bottom: 6 }}
-              style={({ pressed }) => [
-                styles.actionChip,
+            <View
+              style={[
+                styles.menuHeader,
                 {
-                  borderColor: theme.border,
-                  backgroundColor: theme.surface,
+                  backgroundColor: theme.heroBackground,
+                  borderBottomColor: theme.heroBorder,
                 },
-                pressed && styles.pressed,
               ]}>
-              <ThemedText type="label" themeColor="text" style={styles.actionText}>
-                Pause
-              </ThemedText>
-            </Pressable>
-          )}
+              <View
+                style={[
+                  styles.menuHeaderIcon,
+                  { backgroundColor: 'rgba(255, 255, 255, 0.12)' },
+                ]}>
+                <AppIcon name="calendar" size={18} colorKey="heroText" />
+              </View>
+              <View style={styles.menuHeaderText}>
+                <ThemedText
+                  type="smallBold"
+                  numberOfLines={1}
+                  style={{ color: theme.heroText }}>
+                  {schedule.name}
+                </ThemedText>
+                <ThemedText
+                  type="label"
+                  style={{ color: theme.heroTextSecondary }}>
+                  {`${frequencyLabel} · ${countLabel}`}
+                </ThemedText>
+              </View>
+            </View>
 
-          {schedule.status === 'paused' && (
-            <Pressable
-              onPress={onResume}
-              accessibilityRole="button"
-              accessibilityLabel={`Resume ${schedule.name}`}
-              hitSlop={{ top: 6, bottom: 6 }}
-              style={({ pressed }) => [
-                styles.actionChip,
-                {
-                  borderColor: theme.primary,
-                  backgroundColor: theme.backgroundSelected,
-                },
-                pressed && styles.pressed,
-              ]}>
-              <ThemedText type="label" themeColor="primary" style={styles.actionText}>
-                Resume
-              </ThemedText>
-            </Pressable>
-          )}
-
-          <Pressable
-            onPress={onRequestComplete}
-            accessibilityRole="button"
-            accessibilityLabel={`Mark ${schedule.name} as completed`}
-            hitSlop={{ top: 6, bottom: 6 }}
-            style={({ pressed }) => [styles.completeLink, pressed && styles.pressed]}>
-            <ThemedText type="label" themeColor="textSecondary" style={styles.actionText}>
-              Complete
-            </ThemedText>
+            {actions.map((action, index) => (
+              <Pressable
+                key={action.key}
+                onPress={action.onPress}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.menuItem,
+                  index > 0 && {
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderTopColor: theme.border,
+                  },
+                  pressed && { backgroundColor: theme.backgroundElement },
+                ]}>
+                <AppIcon
+                  name={action.icon}
+                  size={17}
+                  colorKey={action.tone === 'primary' ? 'primary' : 'textSecondary'}
+                />
+                <ThemedText type="small" themeColor={action.tone}>
+                  {action.label}
+                </ThemedText>
+              </Pressable>
+            ))}
           </Pressable>
-        </View>
-      )}
-    </View>
+        </Pressable>
+      </Modal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 4,
-    gap: Spacing.one + 2,
-  },
-  topLine: {
+  rowWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.two,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.one,
+    paddingVertical: Spacing.two + 4,
+  },
+  rowMain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
   },
   titleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    flex: 1,
-    minWidth: 0,
+    flexWrap: 'wrap',
   },
   nameText: {
     flexShrink: 1,
   },
   statusTag: {
-    borderRadius: 6,
-    paddingHorizontal: 6,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 8,
     paddingVertical: 2,
   },
   statusTagText: {
@@ -212,30 +292,54 @@ const styles = StyleSheet.create({
   tabularAmount: {
     fontVariant: ['tabular-nums'],
   },
-  actionsRow: {
+  menuButton: {
+    width: 40,
+    height: 40,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  menuBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.four,
+  },
+  menuCard: {
+    width: '100%',
+    maxWidth: 320,
+    borderRadius: Radii.large,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  menuHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    paddingTop: Spacing.one,
-    flexWrap: 'wrap',
+    gap: Spacing.two + 2,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  actionChip: {
-    minHeight: 30,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  menuHeaderIcon: {
+    width: 34,
+    height: 34,
     borderRadius: Radii.small,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  actionText: {
-    fontSize: 12,
-    lineHeight: 16,
+  menuHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
-  completeLink: {
-    minHeight: 30,
-    paddingHorizontal: 6,
-    justifyContent: 'center',
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two + 2,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+    minHeight: 46,
   },
-  pressed: { opacity: 0.72 },
 });

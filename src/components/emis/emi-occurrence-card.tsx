@@ -11,7 +11,7 @@ import {
   type OccurrenceStatus,
 } from '@/domain/emi-status';
 import { useTheme } from '@/hooks/use-theme';
-import { formatYyyyMmDdMedium } from '@/lib/date';
+import { formatYyyyMmDdCompact } from '@/lib/date';
 
 export type EmiOccurrenceRow = {
   schedule: EmiSchedule;
@@ -23,7 +23,8 @@ type EmiOccurrenceCardProps = {
   row: EmiOccurrenceRow;
   sourceName: string;
   separated?: boolean;
-  onMarkPaid: (row: EmiOccurrenceRow) => Promise<void>;
+  onMarkPaid: (row: EmiOccurrenceRow) => void;
+  onMarkUnpaid?: (row: EmiOccurrenceRow) => void;
 };
 
 const STATUS_DOT_COLOR: Record<OccurrenceStatus, ThemeColor> = {
@@ -35,32 +36,30 @@ const STATUS_DOT_COLOR: Record<OccurrenceStatus, ThemeColor> = {
 };
 
 /**
- * Compact EMI occurrence row rendered inside a grouped Card with a concise Mark paid action.
+ * Compact EMI occurrence row rendered inside a grouped Card with clear spacing
+ * between the amount and the Mark paid / Mark unpaid action.
  */
 export function EmiOccurrenceCard({
   row,
   sourceName,
   separated = false,
   onMarkPaid,
+  onMarkUnpaid,
 }: EmiOccurrenceCardProps) {
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const { schedule, occurrence, status } = row;
-  const [isMarking, setIsMarking] = useState(false);
+  const [isBusy, setIsBusy] = useState(false);
 
   const canMarkPaid =
     status === 'upcoming' || status === 'due-today' || status === 'overdue';
+  const canMarkUnpaid = status === 'paid' && Boolean(onMarkUnpaid);
   const isUrgent = status === 'overdue' || status === 'due-today';
   const dotColorKey = STATUS_DOT_COLOR[status];
 
-  async function handlePress() {
-    if (isMarking) return;
-    setIsMarking(true);
-    try {
-      await onMarkPaid(row);
-    } finally {
-      setIsMarking(false);
-    }
+  const metaParts = [sourceName];
+  if (status !== 'due-today') {
+    metaParts.push(formatYyyyMmDdCompact(occurrence.dueDate));
   }
 
   return (
@@ -115,20 +114,21 @@ export function EmiOccurrenceCard({
           themeColor="textSecondary"
           numberOfLines={1}
           style={styles.metaText}>
-          {`${sourceName} · #${occurrence.occurrenceNumber} · Due ${formatYyyyMmDdMedium(occurrence.dueDate)}`}
+          {metaParts.join(' · ')}
         </ThemedText>
 
         {canMarkPaid && (
           <Pressable
             onPress={() => {
-              void handlePress();
+              setIsBusy(false);
+              onMarkPaid(row);
             }}
-            disabled={isMarking}
+            disabled={isBusy}
             accessibilityRole="button"
-            accessibilityLabel={`Mark ${schedule.name} instalment #${occurrence.occurrenceNumber} as paid`}
+            accessibilityLabel={`Mark ${schedule.name} as paid`}
             hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             style={({ pressed }) => [
-              styles.markPaidButton,
+              styles.actionButton,
               {
                 backgroundColor: isUrgent
                   ? theme.primary
@@ -136,13 +136,35 @@ export function EmiOccurrenceCard({
                 borderColor: theme.primary,
               },
               pressed && styles.pressed,
-              isMarking && styles.disabled,
             ]}>
             <ThemedText
               type="label"
               themeColor={isUrgent ? 'primaryForeground' : 'primary'}
-              style={styles.markPaidText}>
-              {isMarking ? 'Marking…' : 'Mark paid'}
+              style={styles.actionText}>
+              Mark paid
+            </ThemedText>
+          </Pressable>
+        )}
+
+        {canMarkUnpaid && (
+          <Pressable
+            onPress={() => onMarkUnpaid?.(row)}
+            accessibilityRole="button"
+            accessibilityLabel={`Mark ${schedule.name} as unpaid`}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+            style={({ pressed }) => [
+              styles.actionButton,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+              },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText
+              type="label"
+              themeColor="textSecondary"
+              style={styles.actionText}>
+              Mark unpaid
             </ThemedText>
           </Pressable>
         )}
@@ -154,8 +176,8 @@ export function EmiOccurrenceCard({
 const styles = StyleSheet.create({
   row: {
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 4,
-    gap: Spacing.one + 2,
+    paddingVertical: Spacing.three,
+    gap: Spacing.two + 2,
   },
   topLine: {
     flexDirection: 'row',
@@ -180,8 +202,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   statusTag: {
-    borderRadius: 6,
-    paddingHorizontal: 6,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 8,
     paddingVertical: 2,
   },
   statusTagText: {
@@ -202,19 +224,18 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  markPaidButton: {
-    minHeight: 30,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  actionButton: {
+    minHeight: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
     borderRadius: Radii.small,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  markPaidText: {
+  actionText: {
     fontSize: 12,
     lineHeight: 16,
   },
   pressed: { opacity: 0.72 },
-  disabled: { opacity: 0.45 },
 });

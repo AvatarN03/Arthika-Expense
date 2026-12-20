@@ -1,16 +1,23 @@
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ModalFormScaffold } from '@/components/ui/modal-sheet';
-import { Radii, Spacing } from '@/constants/theme';
+import { useToast } from '@/components/ui/toast';
+import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
-import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useDatabase } from '@/database/database-provider';
+import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useTheme } from '@/hooks/use-theme';
-import { parseMajorToMinor } from '@/lib/money';
+import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -19,19 +26,27 @@ type UpdateBalanceProps = {
   sourceName: string;
   currencyCode: string;
   balanceMinor: number;
+  /** Set true when already rendered inside a parent Modal to avoid nesting. */
+  embedded?: boolean;
   onClose: () => void;
   onSaved: () => void;
 };
 
+/**
+ * Two-thirds bottom drawer to reconcile a source's tracked balance with the
+ * actual observed balance.
+ */
 export function UpdateBalance({
   sourceId,
   sourceName,
   currencyCode,
   balanceMinor,
+  embedded = false,
   onClose,
   onSaved,
 }: UpdateBalanceProps) {
   const theme = useTheme();
+  const { showToast } = useToast();
   const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createReconciliationRepository(client), [client]);
@@ -39,9 +54,9 @@ export function UpdateBalance({
   const [enteredBalance, setEnteredBalance] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  const currencySymbol = getCurrencySymbol(currencyCode);
   const currentBalance = formatAmount(balanceMinor, currencyCode);
   const previewDiffMinor = useMemo(() => {
     if (!enteredBalance.trim()) return null;
@@ -60,7 +75,6 @@ export function UpdateBalance({
       enteredBalanceMinor = parseMajorToMinor(enteredBalance);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Enter a valid balance.');
-      setSaved(false);
       return;
     }
 
@@ -75,7 +89,7 @@ export function UpdateBalance({
         occurredAt: new Date().toISOString(),
         reason: reason || null,
       });
-      setSaved(true);
+      showToast('Balance reconciled.', 'positive');
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save this balance.');
@@ -84,35 +98,59 @@ export function UpdateBalance({
     }
   }
 
-  return (
-    <ModalFormScaffold
-      title="Update balance"
-      subtitle={`Source: ${sourceName}`}
-      onClose={onClose}
-      closeDisabled={isSaving}>
-      <Card style={styles.summaryCard}>
-        <ThemedText type="small" themeColor="textSecondary">Currently tracked</ThemedText>
-        <ThemedText
-          type="title"
-          style={styles.tabularAmount}
-          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-          {currentBalance}
-        </ThemedText>
-      </Card>
+  const formContent = (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={styles.flex}>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}>
+        <View
+          style={[
+            styles.amountCard,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+            },
+          ]}>
+          <ThemedText type="label" themeColor="textSecondary">
+            Actual balance
+          </ThemedText>
+          <View style={styles.amountRow}>
+            <ThemedText
+              type="title"
+              themeColor="primary"
+              style={styles.currencySymbol}>
+              {currencySymbol}
+            </ThemedText>
+            <TextInput
+              value={enteredBalance}
+              onChangeText={(value) => {
+                setEnteredBalance(value);
+                setError(null);
+              }}
+              editable={!isSaving}
+              autoFocus={!embedded}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              placeholderTextColor={theme.textSecondary}
+              selectionColor={theme.primary}
+              accessibilityLabel="Actual balance"
+              style={[styles.amountInput, { color: theme.text }]}
+            />
+          </View>
+          <View style={styles.trackedFooter}>
+            <ThemedText
+              type="label"
+              themeColor="textSecondary"
+              style={styles.tabularAmount}
+              accessibilityLabel={isPrivacyEnabled ? 'Tracked balance hidden' : undefined}>
+              {`Tracked: ${currentBalance}`}
+            </ThemedText>
+          </View>
+        </View>
 
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Actual balance</ThemedText>
-        <Input
-          value={enteredBalance}
-          onChangeText={(value) => { setEnteredBalance(value); setError(null); setSaved(false); }}
-          editable={!isSaving}
-          keyboardType="decimal-pad"
-          placeholder="0.00"
-          accessibilityLabel="Actual balance"
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          Enter the balance you actually observe for {sourceName}.
-        </ThemedText>
         {previewDiffMinor !== null && (
           <View
             style={[
@@ -143,38 +181,95 @@ export function UpdateBalance({
             </ThemedText>
           </View>
         )}
-      </View>
 
-      <View style={styles.fieldGroup}>
-        <ThemedText type="label">Reason (optional)</ThemedText>
-        <Input
-          value={reason}
-          onChangeText={(value) => { setReason(value); setError(null); setSaved(false); }}
-          editable={!isSaving}
-          placeholder="Why is this different?"
-          accessibilityLabel="Reconciliation reason"
-        />
-      </View>
+        <View style={styles.fieldGroup}>
+          <ThemedText type="label" themeColor="textSecondary">
+            Reason (optional)
+          </ThemedText>
+          <Input
+            value={reason}
+            onChangeText={(value) => {
+              setReason(value);
+              setError(null);
+            }}
+            editable={!isSaving}
+            placeholder="Why is this different?"
+            accessibilityLabel="Reconciliation reason"
+          />
+        </View>
 
-      {error && (
-        <ThemedText themeColor="destructive" accessibilityRole="alert">{error}</ThemedText>
-      )}
-      {saved && (
-        <ThemedText themeColor="positive" accessibilityRole="alert">Balance updated.</ThemedText>
-      )}
+        {error && (
+          <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+            {error}
+          </ThemedText>
+        )}
 
-      <Button
-        label={isSaving ? 'Saving…' : saved ? 'Saved' : 'Save balance update'}
-        onPress={handleSave}
-        disabled={isSaving || saved}
-      />
-    </ModalFormScaffold>
+        <View style={styles.footer}>
+          <Button
+            label={isSaving ? 'Saving…' : 'Save reconciliation'}
+            onPress={() => {
+              void handleSave();
+            }}
+            disabled={isSaving || !enteredBalance.trim()}
+          />
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+
+  if (embedded) {
+    return formContent;
+  }
+
+  return (
+    <BottomDrawerSheet
+      visible
+      title="Reconcile balance"
+      subtitle={sourceName}
+      closeDisabled={isSaving}
+      onClose={onClose}>
+      {formContent}
+    </BottomDrawerSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  summaryCard: { gap: Spacing.one },
-  fieldGroup: { gap: Spacing.two },
+  flex: { flex: 1 },
+  body: {
+    padding: Spacing.three,
+    gap: Spacing.three,
+    paddingBottom: Spacing.four,
+  },
+  trackedFooter: {
+    alignItems: 'flex-end',
+    paddingTop: 2,
+  },
+  amountCard: {
+    borderRadius: Radii.large,
+    borderWidth: 1,
+    padding: Spacing.three,
+    gap: Spacing.one,
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  currencySymbol: {
+    fontSize: 28,
+    lineHeight: 34,
+  },
+  amountInput: {
+    flex: 1,
+    fontFamily: FontFamilies.bold,
+    fontSize: 32,
+    lineHeight: 38,
+    fontVariant: ['tabular-nums'],
+    paddingVertical: 4,
+  },
+  fieldGroup: {
+    gap: Spacing.one + 2,
+  },
   diffPreview: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -184,6 +279,9 @@ const styles = StyleSheet.create({
     borderRadius: Radii.medium,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
+  },
+  footer: {
+    paddingTop: Spacing.one,
   },
   tabularAmount: { fontVariant: ['tabular-nums'] },
 });

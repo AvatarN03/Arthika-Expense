@@ -8,19 +8,23 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ExpenseDatePickerModal } from '@/components/expenses/expense-date-picker-modal';
 import { ThemedText } from '@/components/themed-text';
 import { AppIcon } from '@/components/ui/app-icon';
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { SelectDropdown, type SelectOption } from '@/components/ui/select-dropdown';
-import { SelectableChip } from '@/components/ui/selectable-chip';
+import { useToast } from '@/components/ui/toast';
 import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { useDatabase } from '@/database/database-provider';
+import {
+  createIncomeCategoryPreferencesRepository,
+  DEFAULT_INCOME_CATEGORIES,
+} from '@/database/repositories/income-category-preferences';
 import {
   createMoneySourceRepository,
   type MoneySource,
@@ -30,37 +34,41 @@ import { buildExpenseOccurredAt, validateExpense } from '@/domain/expense';
 import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
 import { useTheme } from '@/hooks/use-theme';
 import {
-  formatYyyyMmDdShort,
+  formatYyyyMmDdCompact,
   localTodayYyyyMmDd,
   shiftLocalDateYyyyMmDd,
 } from '@/lib/date';
-import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
-
-const INCOME_CATEGORIES = [
-  'Salary',
-  'Freelance',
-  'Business',
-  'Refund',
-  'Gift',
-  'Other',
-] as const;
+import { formatLiveAmountInput, getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 type AddIncomeFormProps = {
+  visible?: boolean;
   onClose: () => void;
   onSaved?: () => void;
 };
 
-export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
+export function AddIncomeForm({
+  visible = true,
+  onClose,
+  onSaved,
+}: AddIncomeFormProps) {
   const theme = useTheme();
+  const { showToast } = useToast();
   const { defaultCurrency } = useAppPreferences();
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const incomeCategoryRepository = useMemo(
+    () => createIncomeCategoryPreferencesRepository(client),
+    [client],
+  );
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
+  const [incomeCategories, setIncomeCategories] = useState<string[]>([
+    ...DEFAULT_INCOME_CATEGORIES,
+  ]);
   const [sourcesError, setSourcesError] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState<string>(INCOME_CATEGORIES[0]);
+  const [category, setCategory] = useState<string>(DEFAULT_INCOME_CATEGORIES[0]);
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [dateInput, setDateInput] = useState(() => localTodayYyyyMmDd());
   const [isDatePickerVisible, setDatePickerVisible] = useState(false);
@@ -71,13 +79,18 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
 
   useEffect(() => {
     let active = true;
-    sourceRepository
-      .list()
-      .then((list) => {
+    Promise.all([sourceRepository.list(), incomeCategoryRepository.listAll()])
+      .then(([list, loadedCategories]) => {
         if (!active) return;
         setSources(list);
         setSourcesError(null);
         setSourceId((current) => current ?? list[0]?.id ?? null);
+        if (loadedCategories.length > 0) {
+          setIncomeCategories(loadedCategories);
+          setCategory((current) =>
+            loadedCategories.includes(current) ? current : loadedCategories[0],
+          );
+        }
       })
       .catch((cause: unknown) => {
         if (!active) return;
@@ -88,18 +101,19 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
     return () => {
       active = false;
     };
-  }, [sourceRepository]);
+  }, [sourceRepository, incomeCategoryRepository]);
 
   const selectedSource = sources.find((s) => s.id === sourceId) ?? null;
-  const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? defaultCurrency);
+  const activeCurrency = selectedSource?.currencyCode ?? defaultCurrency;
+  const currencySymbol = getCurrencySymbol(activeCurrency);
   const today = localTodayYyyyMmDd();
   const yesterday = shiftLocalDateYyyyMmDd(-1);
   const dateDisplay =
     dateInput === today
-      ? 'Today'
+      ? `Today · ${formatYyyyMmDdCompact(dateInput)}`
       : dateInput === yesterday
-        ? 'Yesterday'
-        : formatYyyyMmDdShort(dateInput);
+        ? `Yesterday · ${formatYyyyMmDdCompact(dateInput)}`
+        : formatYyyyMmDdCompact(dateInput);
 
   const sourceOptions = useMemo<SelectOption[]>(
     () =>
@@ -111,6 +125,11 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
     [sources],
   );
 
+  const categoryOptions = useMemo<SelectOption[]>(
+    () => incomeCategories.map((item) => ({ value: item, label: item })),
+    [incomeCategories],
+  );
+
   async function handleSave() {
     if (savingRef.current) return;
     setError(null);
@@ -120,9 +139,10 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
       return;
     }
 
+    const cleanedAmount = amount.replace(/,/g, '');
     let amountMinor: number;
     try {
-      amountMinor = parseMajorToMinor(amount);
+      amountMinor = parseMajorToMinor(cleanedAmount);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Enter a valid amount.');
       return;
@@ -160,6 +180,7 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
         category,
         description: descriptionInput.trim() || null,
       });
+      showToast('Income recorded.', 'positive');
       onSaved?.();
       onClose();
     } catch (cause) {
@@ -171,144 +192,148 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
   }
 
   return (
-    <SafeAreaView edges={['bottom']} style={styles.screen}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.screen}>
-        <ScrollView
-          style={styles.screen}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          <View
-            style={[
-              styles.amountCard,
-              {
-                backgroundColor: theme.surface,
-                borderColor: theme.border,
-              },
-            ]}>
-            <ThemedText type="label" themeColor="textSecondary">
-              Amount received
-            </ThemedText>
-            <View style={styles.amountRow}>
-              <ThemedText
-                type="title"
-                themeColor="positive"
-                style={styles.currencySymbol}>
-                {currencySymbol}
-              </ThemedText>
-              <TextInput
-                value={amount}
-                onChangeText={(value) => {
-                  setAmount(value);
-                  setError(null);
-                }}
-                placeholder="0.00"
-                placeholderTextColor={theme.textSecondary}
-                keyboardType="decimal-pad"
-                selectionColor={theme.positive}
-                accessibilityLabel="Income amount"
-                style={[styles.amountInput, { color: theme.text }]}
-              />
-            </View>
-          </View>
-
-          <View style={styles.section}>
-            <ThemedText type="label" themeColor="textSecondary">
-              Category
-            </ThemedText>
-            <View style={styles.chipWrap}>
-              {INCOME_CATEGORIES.map((item) => (
-                <SelectableChip
-                  key={item}
-                  label={item}
-                  selected={category === item}
-                  onPress={() => setCategory(item)}
-                />
-              ))}
-            </View>
-          </View>
-
-          {sourcesError ? (
-            <Card>
-              <ThemedText type="small" themeColor="destructive">
-                {sourcesError}
-              </ThemedText>
-            </Card>
-          ) : sources.length === 0 ? (
-            <Card>
-              <ThemedText type="small" themeColor="textSecondary">
-                Add a money source first before recording income.
-              </ThemedText>
-            </Card>
-          ) : (
-            <SelectDropdown
-              label="Received into"
-              valueLabel={selectedSource?.name ?? null}
-              selectedValue={sourceId}
-              options={sourceOptions}
-              onSelect={(value) => {
-                setSourceId(value);
-                setError(null);
-              }}
-              placeholder="Select money source"
-            />
-          )}
-
-          <View style={styles.section}>
-            <ThemedText type="label" themeColor="textSecondary">
-              Date
-            </ThemedText>
-            <Pressable
-              onPress={() => setDatePickerVisible(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Date: ${dateDisplay}`}
-              style={({ pressed }) => [
-                styles.dateButton,
+    <>
+      <BottomDrawerSheet
+        visible={visible}
+        title="Add income"
+        heightPct="76%"
+        closeDisabled={isSaving}
+        onClose={onClose}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.flex}>
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
+            <View
+              style={[
+                styles.amountCard,
                 {
                   backgroundColor: theme.surface,
                   borderColor: theme.border,
                 },
-                pressed && styles.pressed,
               ]}>
-              <AppIcon name="calendar" size={16} colorKey="primary" />
-              <ThemedText type="smallBold" style={styles.dateText}>
-                {dateDisplay}
+              <ThemedText type="label" themeColor="textSecondary">
+                Amount received
               </ThemedText>
-              <AppIcon name="chevron-down" size={14} colorKey="textSecondary" />
-            </Pressable>
-          </View>
+              <View style={styles.amountRow}>
+                <ThemedText
+                  type="title"
+                  themeColor="positive"
+                  style={styles.currencySymbol}>
+                  {currencySymbol}
+                </ThemedText>
+                <TextInput
+                  value={amount}
+                  onChangeText={(value) => {
+                    setAmount(formatLiveAmountInput(value, activeCurrency));
+                    setError(null);
+                  }}
+                  placeholder="0"
+                  placeholderTextColor={theme.textSecondary}
+                  keyboardType="decimal-pad"
+                  autoFocus
+                  selectionColor={theme.positive}
+                  accessibilityLabel="Income amount"
+                  style={[styles.amountInput, { color: theme.text }]}
+                />
+              </View>
+            </View>
 
-          <View style={styles.section}>
-            <ThemedText type="label" themeColor="textSecondary">
-              Note (optional)
-            </ThemedText>
-            <Input
-              value={descriptionInput}
-              onChangeText={setDescriptionInput}
-              placeholder="e.g. Monthly salary, client invoice…"
-              returnKeyType="done"
-            />
-          </View>
-
-          {error && (
-            <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
-              {error}
-            </ThemedText>
-          )}
-
-          <View style={styles.footer}>
-            <Button
-              label={isSaving ? 'Saving…' : 'Save income'}
-              onPress={() => {
-                void handleSave();
+            <SelectDropdown
+              label="Category"
+              valueLabel={category}
+              selectedValue={category}
+              options={categoryOptions}
+              onSelect={(value) => {
+                setCategory(value);
+                setError(null);
               }}
-              disabled={isSaving || sources.length === 0}
+              placeholder="Select category"
             />
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+
+            {sourcesError ? (
+              <Card>
+                <ThemedText type="small" themeColor="destructive">
+                  {sourcesError}
+                </ThemedText>
+              </Card>
+            ) : sources.length === 0 ? (
+              <Card>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Add a money source first before recording income.
+                </ThemedText>
+              </Card>
+            ) : (
+              <SelectDropdown
+                label="Received into"
+                valueLabel={selectedSource?.name ?? null}
+                selectedValue={sourceId}
+                options={sourceOptions}
+                onSelect={(value) => {
+                  setSourceId(value);
+                  setError(null);
+                }}
+                placeholder="Select money source"
+              />
+            )}
+
+            <View style={styles.section}>
+              <ThemedText type="label" themeColor="textSecondary">
+                Date
+              </ThemedText>
+              <Pressable
+                onPress={() => setDatePickerVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`Date: ${dateDisplay}`}
+                style={({ pressed }) => [
+                  styles.dateButton,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                  },
+                  pressed && styles.pressed,
+                ]}>
+                <AppIcon name="calendar" size={16} colorKey="primary" />
+                <ThemedText type="smallBold" style={styles.dateText}>
+                  {dateDisplay}
+                </ThemedText>
+                <AppIcon name="chevron-down" size={14} colorKey="textSecondary" />
+              </Pressable>
+            </View>
+
+            <View style={styles.section}>
+              <ThemedText type="label" themeColor="textSecondary">
+                Note (optional)
+              </ThemedText>
+              <Input
+                value={descriptionInput}
+                onChangeText={setDescriptionInput}
+                placeholder="e.g. Monthly salary, client invoice…"
+                returnKeyType="done"
+              />
+            </View>
+
+            {error && (
+              <ThemedText type="small" themeColor="destructive" accessibilityRole="alert">
+                {error}
+              </ThemedText>
+            )}
+
+            <View style={styles.footer}>
+              <Button
+                label={isSaving ? 'Saving…' : 'Save income'}
+                onPress={() => {
+                  void handleSave();
+                }}
+                disabled={isSaving || sources.length === 0}
+              />
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </BottomDrawerSheet>
 
       <ExpenseDatePickerModal
         visible={isDatePickerVisible}
@@ -320,16 +345,17 @@ export function AddIncomeForm({ onClose, onSaved }: AddIncomeFormProps) {
         }}
         onClose={() => setDatePickerVisible(false)}
       />
-    </SafeAreaView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
+  flex: { flex: 1 },
   content: {
-    padding: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
     gap: Spacing.three,
-    paddingBottom: Spacing.six,
+    paddingBottom: Spacing.five,
   },
   amountCard: {
     borderRadius: Radii.large,
@@ -355,12 +381,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   section: {
-    gap: Spacing.two,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.two,
+    gap: Spacing.one + 2,
   },
   dateButton: {
     minHeight: 46,

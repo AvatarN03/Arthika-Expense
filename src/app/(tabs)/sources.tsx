@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AddIncomeForm } from '@/components/expenses/add-income-form';
 import { CashReconciliation } from '@/components/sources/cash-reconciliation';
 import { ReconciliationHistory } from '@/components/sources/reconciliation-history';
 import { SourceActionMenuModal } from '@/components/sources/source-action-menu-modal';
@@ -16,6 +17,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DonutChart } from '@/components/ui/donut-chart';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
+import { useToast } from '@/components/ui/toast';
 import { TransferForm } from '@/components/transfers/transfer-form';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
@@ -43,6 +45,7 @@ import { useTheme } from '@/hooks/use-theme';
 
 export default function SourcesScreen() {
   const theme = useTheme();
+  const { showToast } = useToast();
   const reducedMotion = useReducedMotion();
   const { defaultCurrency, dataRevision, notifyDataChanged } = useAppPreferences();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
@@ -65,6 +68,7 @@ export default function SourcesScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [isAddVisible, setAddVisible] = useState(false);
+  const [isIncomeVisible, setIncomeVisible] = useState(false);
   const [menuSourceId, setMenuSourceId] = useState<string | null>(null);
   const [editTargetId, setEditTargetId] = useState<string | null>(null);
   const [detailTargetId, setDetailTargetId] = useState<string | null>(null);
@@ -214,6 +218,24 @@ export default function SourcesScreen() {
     }
   }
 
+  async function handleUnarchive(source: MoneySource) {
+    if (pendingArchiveId) return;
+    setPendingArchiveId(source.id);
+    setActionError(null);
+    try {
+      await sourceRepository.unarchive(source.id);
+      showToast(`"${source.name}" restored.`, 'positive');
+      refresh(true);
+    } catch (cause) {
+      showToast(
+        cause instanceof Error ? cause.message : 'Unable to unarchive this source.',
+        'destructive',
+      );
+    } finally {
+      setPendingArchiveId(null);
+    }
+  }
+
   async function handleCreate(input: CreateMoneySource) {
     await sourceRepository.create(input);
     refresh(true);
@@ -301,34 +323,59 @@ export default function SourcesScreen() {
                 </View>
               )}
 
-              {(canTransfer || hasArchived) && (
+              {(activeSources.length > 0 || canTransfer || hasArchived) && (
                 <View style={styles.utilityRow}>
-                  {canTransfer && (
-                    <Pressable
-                      onPress={() => setTransferInitialFromId(null)}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.utilityPill,
-                        {
-                          backgroundColor: theme.surface,
-                          borderColor: theme.border,
-                        },
-                        pressed && styles.pressed,
-                      ]}>
-                      <AppIcon name="transfer" size={14} colorKey="primary" />
-                      <ThemedText type="smallBold" themeColor="primary">
-                        Transfer
-                      </ThemedText>
-                    </Pressable>
-                  )}
+                  <View style={styles.utilityActions}>
+                    {activeSources.length > 0 && (
+                      <Pressable
+                        onPress={() => setIncomeVisible(true)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.utilityPill,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.border,
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <AppIcon name="income" size={14} colorKey="positive" />
+                        <ThemedText type="smallBold" themeColor="positive">
+                          Income
+                        </ThemedText>
+                      </Pressable>
+                    )}
+                    {canTransfer && (
+                      <Pressable
+                        onPress={() => setTransferInitialFromId(null)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [
+                          styles.utilityPill,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.border,
+                          },
+                          pressed && styles.pressed,
+                        ]}>
+                        <AppIcon name="transfer" size={14} colorKey="primary" />
+                        <ThemedText type="smallBold" themeColor="primary">
+                          Transfer
+                        </ThemedText>
+                      </Pressable>
+                    )}
+                  </View>
                   {hasArchived && (
                     <Pressable
                       onPress={() => setShowArchived((value) => !value)}
                       accessibilityRole="button"
                       style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
-                      <ThemedText type="smallBold" themeColor="primary">
+                      <ThemedText type="label" themeColor="primary">
                         {showArchived ? 'Hide archived' : 'Show archived'}
                       </ThemedText>
+                      <AppIcon
+                        name={showArchived ? 'chevron-up' : 'chevron-down'}
+                        size={14}
+                        colorKey="primary"
+                      />
                     </Pressable>
                   )}
                 </View>
@@ -385,6 +432,9 @@ export default function SourcesScreen() {
           void handleToggleHide(source);
         }}
         onRequestArchive={setConfirmArchiveTarget}
+        onUnarchive={(source) => {
+          void handleUnarchive(source);
+        }}
       />
 
       <ConfirmDialog
@@ -392,7 +442,7 @@ export default function SourcesScreen() {
         title="Archive money source?"
         message={
           confirmArchiveTarget
-            ? `Archive "${confirmArchiveTarget.name}"? Past transactions stay in your history, and it will be hidden from new expenses and transfers.`
+            ? `Are you sure you want to archive "${confirmArchiveTarget.name}"?\n\nPast transactions stay in your history. It will be hidden from future transfers and expenses.`
             : ''
         }
         confirmLabel={pendingArchiveId ? 'Archiving…' : 'Archive'}
@@ -460,29 +510,33 @@ export default function SourcesScreen() {
         />
       )}
 
-      <Modal
-        visible={transferInitialFromId !== undefined}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setTransferInitialFromId(undefined)}>
-        {transferInitialFromId !== undefined && (
-          <TransferForm
-            initialFromId={transferInitialFromId}
-            onClose={() => setTransferInitialFromId(undefined)}
-            onSaved={() => {
-              setTransferInitialFromId(undefined);
-              refresh(true);
-            }}
-          />
-        )}
-      </Modal>
+      {isIncomeVisible && (
+        <AddIncomeForm
+          visible
+          onClose={() => setIncomeVisible(false)}
+          onSaved={() => {
+            refresh(true);
+          }}
+        />
+      )}
+
+      {transferInitialFromId !== undefined && (
+        <TransferForm
+          initialFromId={transferInitialFromId}
+          onClose={() => setTransferInitialFromId(undefined)}
+          onSaved={() => {
+            setTransferInitialFromId(undefined);
+            refresh(true);
+          }}
+        />
+      )}
 
       <Modal
-        visible={updateTarget !== null}
+        visible={updateTarget !== null && updateTarget.type === 'cash'}
         animationType={reducedMotion ? 'none' : 'slide'}
         presentationStyle="pageSheet"
         onRequestClose={() => setUpdateTargetId(null)}>
-        {updateTarget && updateTarget.type === 'cash' ? (
+        {updateTarget && updateTarget.type === 'cash' && (
           <CashReconciliation
             sourceId={updateTarget.id}
             sourceName={updateTarget.name}
@@ -497,38 +551,34 @@ export default function SourcesScreen() {
               refresh(true);
             }}
           />
-        ) : updateTarget ? (
-          <UpdateBalance
-            sourceId={updateTarget.id}
-            sourceName={updateTarget.name}
-            currencyCode={updateTarget.currencyCode}
-            balanceMinor={
-              balanceById.get(updateTarget.id)?.balanceMinor ??
-              updateTarget.openingBalanceMinor
-            }
-            onClose={() => setUpdateTargetId(null)}
-            onSaved={() => {
-              setUpdateTargetId(null);
-              refresh(true);
-            }}
-          />
-        ) : null}
-      </Modal>
-
-      <Modal
-        visible={historyTarget !== null}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setHistoryTargetId(null)}>
-        {historyTarget && (
-          <ReconciliationHistory
-            sourceId={historyTarget.id}
-            sourceName={historyTarget.name}
-            currencyCode={historyTarget.currencyCode}
-            onClose={() => setHistoryTargetId(null)}
-          />
         )}
       </Modal>
+
+      {updateTarget && updateTarget.type !== 'cash' && (
+        <UpdateBalance
+          sourceId={updateTarget.id}
+          sourceName={updateTarget.name}
+          currencyCode={updateTarget.currencyCode}
+          balanceMinor={
+            balanceById.get(updateTarget.id)?.balanceMinor ??
+            updateTarget.openingBalanceMinor
+          }
+          onClose={() => setUpdateTargetId(null)}
+          onSaved={() => {
+            setUpdateTargetId(null);
+            refresh(true);
+          }}
+        />
+      )}
+
+      {historyTarget && (
+        <ReconciliationHistory
+          sourceId={historyTarget.id}
+          sourceName={historyTarget.name}
+          currencyCode={historyTarget.currencyCode}
+          onClose={() => setHistoryTargetId(null)}
+        />
+      )}
     </ThemedView>
   );
 }
@@ -591,6 +641,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.two,
   },
+  utilityActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   utilityPill: {
     minHeight: 44,
     paddingHorizontal: Spacing.three,
@@ -600,7 +655,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  toggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: Spacing.one },
+  toggle: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.one,
+  },
   pressed: { opacity: 0.72 },
   tabularAmount: { fontVariant: ['tabular-nums'] },
 });

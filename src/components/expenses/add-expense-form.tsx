@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +17,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { LowBalanceBanner } from '@/components/ui/low-balance-banner';
 import { SelectDropdown, type SelectOption } from '@/components/ui/select-dropdown';
+import { useToast } from '@/components/ui/toast';
 import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
@@ -45,11 +45,15 @@ import { buildExpenseOccurredAt, validateExpense } from '@/domain/expense';
 import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
 import { useTheme } from '@/hooks/use-theme';
 import {
-  formatYyyyMmDdShort,
+  formatYyyyMmDdCompact,
   localTodayYyyyMmDd,
   shiftLocalDateYyyyMmDd,
 } from '@/lib/date';
-import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
+import {
+  formatLiveAmountInput,
+  getCurrencySymbol,
+  parseMajorToMinor,
+} from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -67,6 +71,7 @@ type AddExpenseFormProps = {
 
 export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
   const theme = useTheme();
+  const { showToast } = useToast();
   const { defaultCurrency } = useAppPreferences();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
@@ -100,21 +105,6 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
   const hasManualPaymentMethodRef = useRef(false);
-
-  const dragResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => !isSaving,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          !isSaving && gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderRelease: (_, gesture) => {
-          if (!isSaving && (gesture.dy > 48 || gesture.vy > 0.55)) {
-            onClose();
-          }
-        },
-      }),
-    [isSaving, onClose],
-  );
 
   useEffect(() => {
     let active = true;
@@ -183,9 +173,10 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
       return;
     }
 
+    const cleanedAmount = amount.replace(/,/g, '');
     let amountMinor: number;
     try {
-      amountMinor = parseMajorToMinor(amount);
+      amountMinor = parseMajorToMinor(cleanedAmount);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Enter a valid expense amount.');
       return;
@@ -223,6 +214,7 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
         paymentMethod: paymentMethod.trim(),
       });
       await transactionRepository.createExpense(expense);
+      showToast('Expense saved.', 'positive');
       onSaved?.();
       onClose();
     } catch (cause) {
@@ -234,14 +226,16 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
   }
 
   const selectedSource = sources.find((s) => s.id === sourceId) ?? sources[0];
-  const currencySymbol = getCurrencySymbol(selectedSource?.currencyCode ?? defaultCurrency);
+  const activeCurrency = selectedSource?.currencyCode ?? defaultCurrency;
+  const currencySymbol = getCurrencySymbol(activeCurrency);
   const selectedBalanceMinor = selectedSource
     ? (balanceById.get(selectedSource.id) ?? selectedSource.openingBalanceMinor)
     : 0;
   const parsedAmountMinor = useMemo(() => {
-    if (!amount.trim()) return null;
+    const cleaned = amount.replace(/,/g, '');
+    if (!cleaned.trim()) return null;
     try {
-      const value = parseMajorToMinor(amount);
+      const value = parseMajorToMinor(cleaned);
       return value > 0 ? value : null;
     } catch {
       return null;
@@ -281,76 +275,76 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
     [paymentMethods],
   );
 
+  const dateOptions: SelectOption[] = useMemo(
+    () => [
+      { value: 'today', label: 'Today', subtitle: formatYyyyMmDdCompact(todayDate) },
+      {
+        value: 'yesterday',
+        label: 'Yesterday',
+        subtitle: formatYyyyMmDdCompact(yesterdayDate),
+      },
+      {
+        value: 'custom',
+        label: isCustomDate ? formatYyyyMmDdCompact(dateInput) : 'Custom date…',
+        icon: 'calendar',
+      },
+    ],
+    [todayDate, yesterdayDate, isCustomDate, dateInput],
+  );
+
+  const selectedDateKey =
+    dateInput === todayDate
+      ? 'today'
+      : dateInput === yesterdayDate
+        ? 'yesterday'
+        : 'custom';
+  const dateDisplayLabel =
+    selectedDateKey === 'today'
+      ? 'Today'
+      : selectedDateKey === 'yesterday'
+        ? 'Yesterday'
+        : formatYyyyMmDdCompact(dateInput);
+
   return (
     <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         style={styles.keyboardView}>
-        <View {...dragResponder.panHandlers} style={styles.handleWrap}>
-          <Pressable
-            onPress={onClose}
-            disabled={isSaving}
-            accessibilityRole="button"
-            accessibilityLabel="Drag down or tap to close Add expense"
-            style={styles.handleHitArea}>
-            <View style={[styles.dragHandle, { backgroundColor: theme.border }]} />
-          </Pressable>
-        </View>
-
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <ThemedText type="heading">Add expense</ThemedText>
-
           <Card style={styles.amountCard}>
-            <View style={styles.amountSplitRow}>
-              <View style={styles.amountLeft}>
-                <ThemedText type="label" themeColor="textSecondary">
-                  Amount
-                </ThemedText>
-                <View style={styles.amountRow}>
-                  <ThemedText type="amount" style={styles.currencyPrefix}>
-                    {currencySymbol}
-                  </ThemedText>
-                  <TextInput
-                    value={amount}
-                    onChangeText={(value) => {
-                      setAmount(value);
-                      resetDirtyState();
-                    }}
-                    editable={!isSaving}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                    placeholderTextColor={theme.textSecondary}
-                    accessibilityLabel="Expense amount"
-                    style={[styles.amountInput, { color: theme.text }]}
-                  />
-                </View>
-              </View>
-
-              {selectedSource && (
-                <View
-                  style={[
-                    styles.sourceSummaryChip,
-                    {
-                      backgroundColor: theme.backgroundElement,
-                      borderColor: hasLowBalanceWarning ? theme.warning : theme.border,
-                    },
-                  ]}>
-                  <View style={styles.sourceSummaryTop}>
-                    <AppIcon name={selectedSource.type} size={13} colorKey="primary" />
-                    <ThemedText type="label" numberOfLines={1} style={styles.sourceSummaryName}>
-                      {selectedSource.name}
-                    </ThemedText>
-                  </View>
-                  <ThemedText
-                    type="label"
-                    themeColor={hasLowBalanceWarning ? 'warning' : 'textSecondary'}
-                    style={styles.tabularAmount}
-                    accessibilityLabel={isPrivacyEnabled ? 'Source balance hidden' : undefined}>
-                    {formatAmount(selectedBalanceMinor, selectedSource.currencyCode)}
-                  </ThemedText>
-                </View>
-              )}
+            <ThemedText type="label" themeColor="textSecondary">
+              Amount
+            </ThemedText>
+            <View style={styles.amountRow}>
+              <ThemedText type="amount" style={styles.currencyPrefix}>
+                {currencySymbol}
+              </ThemedText>
+              <TextInput
+                value={amount}
+                onChangeText={(value) => {
+                  setAmount(formatLiveAmountInput(value, activeCurrency));
+                  resetDirtyState();
+                }}
+                editable={!isSaving}
+                keyboardType="decimal-pad"
+                autoFocus
+                placeholder="0"
+                placeholderTextColor={theme.textSecondary}
+                accessibilityLabel="Expense amount"
+                style={[styles.amountInput, { color: theme.text }]}
+              />
             </View>
+
+            {selectedSource && (
+              <ThemedText
+                type="label"
+                themeColor={hasLowBalanceWarning ? 'warning' : 'textSecondary'}
+                style={[styles.sourceCornerBalance, styles.tabularAmount]}
+                numberOfLines={1}
+                accessibilityLabel={isPrivacyEnabled ? 'Source balance hidden' : undefined}>
+                {`${selectedSource.name}: ${formatAmount(selectedBalanceMinor, selectedSource.currencyCode)}`}
+              </ThemedText>
+            )}
 
             {hasLowBalanceWarning && selectedSource && parsedAmountMinor !== null && (
               <LowBalanceBanner
@@ -359,92 +353,80 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
             )}
           </Card>
 
-          {sourcesError ? (
+          {sourcesError && (
             <ThemedText themeColor="destructive" accessibilityRole="alert">
               {sourcesError}
             </ThemedText>
-          ) : (
-            <SelectDropdown
-              label="Money source"
-              valueLabel={
-                selectedSource
-                  ? `${selectedSource.name} (${formatAmount(selectedBalanceMinor, selectedSource.currencyCode)})`
-                  : null
-              }
-              placeholder={sources.length === 0 ? 'Add a money source first' : 'Select money source'}
-              icon={selectedSource?.type ?? 'bank'}
-              options={sourceOptions}
-              selectedValue={sourceId}
-              disabled={isSaving}
-              onSelect={handleSelectSource}
-            />
           )}
 
-          <SelectDropdown
-            label="Category"
-            valueLabel={category}
-            placeholder="Select category"
-            icon="category"
-            options={categoryOptions}
-            selectedValue={category}
-            disabled={isSaving}
-            onSelect={(value) => {
-              setCategory(value);
-              resetDirtyState();
-            }}
-          />
+          <View style={styles.twoColRow}>
+            <View style={styles.col}>
+              <SelectDropdown
+                label="Money source"
+                valueLabel={selectedSource?.name ?? null}
+                placeholder={sources.length === 0 ? 'Add source' : 'Select source'}
+                icon={selectedSource?.type ?? 'bank'}
+                options={sourceOptions}
+                selectedValue={sourceId}
+                disabled={isSaving || Boolean(sourcesError)}
+                onSelect={handleSelectSource}
+              />
+            </View>
+            <View style={styles.col}>
+              <SelectDropdown
+                label="Category"
+                valueLabel={category}
+                placeholder="Category"
+                icon="category"
+                options={categoryOptions}
+                selectedValue={category}
+                disabled={isSaving}
+                onSelect={(value) => {
+                  setCategory(value);
+                  resetDirtyState();
+                }}
+              />
+            </View>
+          </View>
 
-          <SelectDropdown
-            label="Payment method"
-            valueLabel={paymentMethod || null}
-            placeholder="Select payment method"
-            icon="wallet"
-            options={paymentOptions}
-            selectedValue={paymentMethod || null}
-            disabled={isSaving}
-            onSelect={(value) => {
-              hasManualPaymentMethodRef.current = true;
-              setPaymentMethod(value);
-              resetDirtyState();
-            }}
-          />
-
-          <View style={styles.fieldGroup}>
-            <ThemedText type="label">Date</ThemedText>
-            <View style={styles.datePresetRow}>
-              {[
-                { key: 'today', label: 'Today', active: dateInput === todayDate, onPress: () => { setDateInput(todayDate); resetDirtyState(); } },
-                { key: 'yesterday', label: 'Yesterday', active: dateInput === yesterdayDate, onPress: () => { setDateInput(yesterdayDate); resetDirtyState(); } },
-                {
-                  key: 'custom',
-                  label: isCustomDate ? formatYyyyMmDdShort(dateInput) : 'Custom',
-                  active: isCustomDate,
-                  onPress: () => setDatePickerVisible(true),
-                },
-              ].map((item) => (
-                <Pressable
-                  key={item.key}
-                  onPress={item.onPress}
-                  disabled={isSaving}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: item.active }}
-                  style={({ pressed }) => [
-                    styles.datePresetChip,
-                    {
-                      backgroundColor: item.active ? theme.primary : theme.surface,
-                      borderColor: item.active ? theme.primary : theme.border,
-                    },
-                    pressed && styles.pressed,
-                    isSaving && styles.disabled,
-                  ]}>
-                  <ThemedText
-                    type="small"
-                    themeColor={item.active ? 'primaryForeground' : 'text'}
-                    numberOfLines={1}>
-                    {item.label}
-                  </ThemedText>
-                </Pressable>
-              ))}
+          <View style={styles.twoColRow}>
+            <View style={styles.col}>
+              <SelectDropdown
+                label="Payment method"
+                valueLabel={paymentMethod || null}
+                placeholder="Method"
+                icon="wallet"
+                options={paymentOptions}
+                selectedValue={paymentMethod || null}
+                disabled={isSaving}
+                onSelect={(value) => {
+                  hasManualPaymentMethodRef.current = true;
+                  setPaymentMethod(value);
+                  resetDirtyState();
+                }}
+              />
+            </View>
+            <View style={styles.col}>
+              <SelectDropdown
+                label="Date"
+                valueLabel={dateDisplayLabel}
+                placeholder="Date"
+                icon="calendar"
+                options={dateOptions}
+                selectedValue={selectedDateKey}
+                disabled={isSaving}
+                onSelect={(value) => {
+                  if (value === 'today') {
+                    setDateInput(todayDate);
+                    resetDirtyState();
+                  } else if (value === 'yesterday') {
+                    setDateInput(yesterdayDate);
+                    resetDirtyState();
+                  } else {
+                    setDatePickerVisible(true);
+                  }
+                }}
+              />
             </View>
           </View>
 
@@ -532,87 +514,41 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   keyboardView: { flex: 1 },
-  handleWrap: {
-    alignItems: 'center',
-    paddingTop: Spacing.two,
-    paddingBottom: Spacing.one,
-  },
-  handleHitArea: {
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.one,
-    alignItems: 'center',
-  },
-  dragHandle: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-  },
   content: {
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
     gap: Spacing.three,
     paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.one,
+    paddingTop: Spacing.three,
     paddingBottom: Spacing.five,
   },
   pressed: { opacity: 0.72 },
-  disabled: { opacity: 0.45 },
   amountCard: {
-    gap: Spacing.two,
-  },
-  amountSplitRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-  },
-  amountLeft: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
+    gap: Spacing.one + 2,
   },
   amountRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one + 2 },
   currencyPrefix: { fontFamily: FontFamilies.bold },
   amountInput: {
     flex: 1,
     fontFamily: FontFamilies.bold,
-    fontSize: 30,
-    lineHeight: 36,
+    fontSize: 32,
+    lineHeight: 38,
     padding: 0,
     fontVariant: ['tabular-nums'],
   },
-  sourceSummaryChip: {
-    maxWidth: 148,
-    borderWidth: 1,
-    borderRadius: Radii.small,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one + 2,
-    alignItems: 'flex-end',
-    gap: 2,
+  sourceCornerBalance: {
+    alignSelf: 'flex-end',
   },
-  sourceSummaryTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  sourceSummaryName: {
-    flexShrink: 1,
-  },
-  fieldGroup: { gap: Spacing.one + 2 },
-  datePresetRow: {
+  twoColRow: {
     flexDirection: 'row',
     gap: Spacing.two,
   },
-  datePresetChip: {
+  col: {
     flex: 1,
-    minHeight: 44,
-    borderWidth: 1,
-    borderRadius: Radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.two,
+    minWidth: 0,
   },
+  fieldGroup: { gap: Spacing.one + 2 },
   advancedToggle: {
     minHeight: 44,
     borderWidth: 1,

@@ -28,6 +28,7 @@ type NotificationCentreModalProps = {
   items: readonly NotificationCentreItem[];
   onClose: () => void;
   onNavigate: (route: NotificationCentreRoute) => void;
+  onDismissItem?: (id: string) => void;
 };
 
 function severityColorKey(
@@ -53,6 +54,7 @@ export function NotificationCentreModal({
   items,
   onClose,
   onNavigate,
+  onDismissItem,
 }: NotificationCentreModalProps) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
@@ -179,6 +181,7 @@ export function NotificationCentreModal({
                           <Pressable
                             key={item.id}
                             onPress={() => {
+                              onDismissItem?.(item.id);
                               onClose();
                               onNavigate(item.targetRoute);
                             }}

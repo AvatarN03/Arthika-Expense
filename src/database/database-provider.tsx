@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -9,8 +9,10 @@ import { Spacing } from '@/constants/theme';
 
 import type { DatabaseClient } from './client';
 import { getAppDatabase } from './connection';
+import { DatabaseContext } from './database-context';
 
-const DatabaseContext = createContext<DatabaseClient | null>(null);
+export { useDatabase } from './database-context';
+
 type DatabaseState =
   | { status: 'loading' }
   | { status: 'ready'; client: DatabaseClient }
@@ -54,12 +56,6 @@ export function DatabaseProvider({ children }: { children: ReactNode }) {
       </View>
     </ThemedView>
   );
-}
-
-export function useDatabase(): DatabaseClient {
-  const client = useContext(DatabaseContext);
-  if (!client) throw new Error('useDatabase must be used inside a ready DatabaseProvider.');
-  return client;
 }
 
 const styles = StyleSheet.create({

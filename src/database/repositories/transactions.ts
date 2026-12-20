@@ -91,6 +91,8 @@ export type ListTransactionsByRangeOptions = {
   sourceId?: string;
   category?: string;
   includeVoided?: boolean;
+  limit?: number;
+  offset?: number;
 };
 
 export type TransactionLedgerEntry = {
@@ -369,11 +371,11 @@ export function createTransactionRepository(client: DatabaseClient) {
         const timestamp = new Date().toISOString();
         const expenseResult = await session.runAsync(
           `INSERT INTO transactions
-            (type, direction, amount_minor, source_id, description, payment_method,
+            (type, direction, amount_minor, source_id, category, description, payment_method,
              occurred_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           'expense', 'debit', normalizedAmountMinor, sourceId,
-          description, null, occurredAt, timestamp, timestamp,
+          'EMI', description, null, occurredAt, timestamp, timestamp,
         );
         const expenseRow = await session.getFirstAsync<TransactionRow>(
           `SELECT ${columns} FROM transactions WHERE rowid = ?`, expenseResult.lastInsertRowId,
@@ -416,6 +418,67 @@ export function createTransactionRepository(client: DatabaseClient) {
           normalizedScheduleId,
         );
         return rows.map(fromEmiPayment);
+      });
+    },
+
+    /**
+     * Undoes a recorded EMI instalment payment atomically: removes the
+     * `emi_payments` link so the occurrence becomes unpaid again, marks the
+     * linked expense voided, and creates a reversing credit adjustment.
+     */
+    async undoEmiPayment(input: {
+      scheduleId: string;
+      occurrenceNumber: number;
+    }): Promise<void> {
+      const normalizedScheduleId = normalizeRequiredText(input.scheduleId, 'Schedule ID');
+      const normalizedOccurrence = normalizeOccurrenceNumber(input.occurrenceNumber);
+      return client.transaction(async (session) => {
+        const payment = await session.getFirstAsync<EmiPaymentRow>(
+          `SELECT ${emiPaymentColumns} FROM emi_payments
+           WHERE schedule_id = ? AND occurrence_number = ?`,
+          normalizedScheduleId,
+          normalizedOccurrence,
+        );
+        if (!payment) {
+          throw new Error('This EMI instalment is not marked as paid.');
+        }
+
+        await session.runAsync(
+          'DELETE FROM emi_payments WHERE id = ?',
+          payment.id,
+        );
+
+        const txRow = await session.getFirstAsync<TransactionRow>(
+          `SELECT ${columns} FROM transactions WHERE id = ?`,
+          payment.transaction_id,
+        );
+        if (!txRow) return;
+        const original = fromRow(txRow);
+        if (original.isVoided) return;
+
+        const correction = buildVoidCorrection(original, 'EMI marked unpaid');
+        const timestamp = new Date().toISOString();
+        await session.runAsync(
+          'UPDATE transactions SET is_voided = 1, updated_at = ? WHERE id = ?',
+          timestamp,
+          original.id,
+        );
+        await session.runAsync(
+          `INSERT INTO transactions
+            (type, direction, amount_minor, source_id, category, description,
+             payment_method, occurred_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          'adjustment',
+          correction.reversalDirection,
+          correction.amountMinor,
+          original.sourceId,
+          null,
+          `Reversal: ${correction.reason}`,
+          null,
+          timestamp,
+          timestamp,
+          timestamp,
+        );
       });
     },
 
@@ -555,7 +618,7 @@ export function createTransactionRepository(client: DatabaseClient) {
         parameters.push(normalizeRequiredText(options.sourceId, 'Source ID'));
       }
       if (options.type !== undefined) {
-        if (!['expense', 'transfer', 'adjustment'].includes(options.type)) {
+        if (!['expense', 'income', 'transfer', 'adjustment'].includes(options.type)) {
           throw new Error('Transaction type is invalid.');
         }
         conditions.push('type = ?');
@@ -568,11 +631,26 @@ export function createTransactionRepository(client: DatabaseClient) {
       if (options.includeVoided === false) {
         conditions.push('is_voided = 0');
       }
+      let paginationSql = '';
+      if (options.limit !== undefined) {
+        if (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 200) {
+          throw new Error('Transaction list limit must be an integer from 1 to 200.');
+        }
+        paginationSql += ' LIMIT ?';
+        parameters.push(options.limit);
+        if (options.offset !== undefined) {
+          if (!Number.isSafeInteger(options.offset) || options.offset < 0) {
+            throw new Error('Transaction list offset must be a non-negative integer.');
+          }
+          paginationSql += ' OFFSET ?';
+          parameters.push(options.offset);
+        }
+      }
       const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
       const rows = await client.withSession((session) =>
         session.getAllAsync<TransactionRow>(
           `SELECT ${columns} FROM transactions${where}
-           ORDER BY occurred_at DESC, created_at DESC, id DESC`,
+           ORDER BY occurred_at DESC, created_at DESC, id DESC${paginationSql}`,
           ...parameters,
         ),
       );

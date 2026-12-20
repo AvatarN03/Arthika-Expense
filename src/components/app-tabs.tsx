@@ -6,9 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppHeader } from '@/components/app-header';
 import { AddExpenseForm } from '@/components/expenses/add-expense-form';
-import { AddIncomeForm } from '@/components/expenses/add-income-form';
 import { ThemedText } from '@/components/themed-text';
-import { TransferForm } from '@/components/transfers/transfer-form';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
@@ -16,13 +14,6 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 
 type PrimaryRouteName = 'index' | 'sources' | 'activity' | 'emis';
-type QuickEntryMode = 'expense' | 'income' | 'transfer';
-
-const QUICK_ENTRY_MODES: readonly { key: QuickEntryMode; label: string }[] = [
-  { key: 'expense', label: 'Expense' },
-  { key: 'income', label: 'Income' },
-  { key: 'transfer', label: 'Transfer' },
-];
 
 const PRIMARY_TABS: readonly {
   name: PrimaryRouteName;
@@ -30,11 +21,11 @@ const PRIMARY_TABS: readonly {
   label: string;
   icon: AppIconName;
 }[] = [
-  { name: 'index', href: '/', label: 'Home', icon: 'home' },
-  { name: 'sources', href: '/sources', label: 'Sources', icon: 'bank' },
-  { name: 'activity', href: '/activity', label: 'Activity', icon: 'list' },
-  { name: 'emis', href: '/emis', label: 'EMIs', icon: 'calendar' },
-];
+    { name: 'index', href: '/', label: 'Home', icon: 'home' },
+    { name: 'sources', href: '/sources', label: 'Sources', icon: 'bank' },
+    { name: 'activity', href: '/activity', label: 'Activity', icon: 'list' },
+    { name: 'emis', href: '/emis', label: 'EMIs', icon: 'calendar' },
+  ];
 
 const SWIPE_DISTANCE_THRESHOLD = 48;
 const SWIPE_VELOCITY_THRESHOLD = 320;
@@ -116,6 +107,65 @@ function TabBarItem({ tab, isFocused, reducedMotion, onPress }: TabItemProps) {
   );
 }
 
+function FloatingCenterAddButton({
+  reducedMotion,
+  onPress,
+}: {
+  reducedMotion: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  const [pressScale] = useState(() => new Animated.Value(1));
+
+  function handlePressIn() {
+    if (reducedMotion) return;
+    Animated.spring(pressScale, {
+      toValue: 0.9,
+      useNativeDriver: true,
+      speed: 28,
+      bounciness: 6,
+    }).start();
+  }
+
+  function handlePressOut() {
+    if (reducedMotion) return;
+    Animated.spring(pressScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 20,
+      bounciness: 10,
+    }).start();
+  }
+
+  return (
+    <View style={styles.centerSlot}>
+      <Animated.View
+        style={[
+          styles.centerButtonWrap,
+          { transform: [{ scale: pressScale }] },
+        ]}>
+        <Pressable
+          onPress={onPress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          accessibilityRole="button"
+          accessibilityLabel="Add expense"
+          accessibilityHint="Opens the Add Expense modal"
+          style={[
+            styles.centerButton,
+            {
+              backgroundColor: theme.primary,
+              borderColor: theme.background,
+              shadowColor: theme.shadow,
+            },
+          ]}>
+          <AppIcon name="add" size={26} colorKey="primaryForeground" />
+        </Pressable>
+      </Animated.View>
+    </View>
+  );
+}
+
 function ArthikaTabBar({
   state,
   emitter,
@@ -166,24 +216,10 @@ function ArthikaTabBar({
       ]}>
       {PRIMARY_TABS.slice(0, 2).map(renderTabButton)}
 
-      <View style={styles.centerSlot}>
-        <Pressable
-          onPress={onPressAddExpense}
-          accessibilityRole="button"
-          accessibilityLabel="Add expense"
-          accessibilityHint="Opens the Add Expense modal"
-          style={({ pressed }) => [
-            styles.centerButton,
-            {
-              backgroundColor: theme.primary,
-              borderColor: theme.background,
-              shadowColor: theme.shadow,
-            },
-            pressed && styles.pressed,
-          ]}>
-          <AppIcon name="add" size={24} colorKey="primaryForeground" />
-        </Pressable>
-      </View>
+      <FloatingCenterAddButton
+        reducedMotion={reducedMotion}
+        onPress={onPressAddExpense}
+      />
 
       {PRIMARY_TABS.slice(2).map(renderTabButton)}
     </View>
@@ -194,7 +230,6 @@ export default function AppTabs() {
   const theme = useTheme();
   const pathname = usePathname();
   const [isAddExpenseVisible, setAddExpenseVisible] = useState(false);
-  const [entryMode, setEntryMode] = useState<QuickEntryMode>('expense');
   const reducedMotion = useReducedMotion();
   const { notifyDataChanged } = useAppPreferences();
 
@@ -228,7 +263,6 @@ export default function AppTabs() {
 
   function handleCloseAddExpense() {
     setAddExpenseVisible(false);
-    setEntryMode('expense');
   }
 
   // DatabaseProvider gates startup, so tabs only mount on the initialized client.
@@ -278,75 +312,24 @@ export default function AppTabs() {
               ]}>
               <View
                 style={[
-                  styles.sheetModeBar,
+                  styles.sheetHeader,
                   { borderBottomColor: theme.border },
                 ]}>
-                <View
-                  style={[
-                    styles.segmentedTrack,
-                    { backgroundColor: theme.backgroundElement },
-                  ]}>
-                  {QUICK_ENTRY_MODES.map((mode) => {
-                    const active = entryMode === mode.key;
-                    return (
-                      <Pressable
-                        key={mode.key}
-                        onPress={() => setEntryMode(mode.key)}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: active }}
-                        style={[
-                          styles.segmentedOption,
-                          active && {
-                            backgroundColor: theme.surface,
-                            shadowColor: theme.shadow,
-                          },
-                        ]}>
-                        <ThemedText
-                          type={active ? 'smallBold' : 'small'}
-                          themeColor={
-                            active
-                              ? mode.key === 'income'
-                                ? 'positive'
-                                : mode.key === 'expense'
-                                  ? 'destructive'
-                                  : 'primary'
-                              : 'textSecondary'
-                          }>
-                          {mode.label}
-                        </ThemedText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <ThemedText type="heading">Add expense</ThemedText>
                 <Pressable
                   onPress={handleCloseAddExpense}
                   accessibilityRole="button"
-                  accessibilityLabel="Close sheet"
+                  accessibilityLabel="Close Add Expense sheet"
                   hitSlop={8}
                   style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.pressed]}>
                   <AppIcon name="close" size={18} colorKey="textSecondary" />
                 </Pressable>
               </View>
 
-              {entryMode === 'expense' ? (
-                <AddExpenseForm
-                  onClose={handleCloseAddExpense}
-                  onSaved={notifyDataChanged}
-                />
-              ) : entryMode === 'income' ? (
-                <AddIncomeForm
-                  onClose={handleCloseAddExpense}
-                  onSaved={notifyDataChanged}
-                />
-              ) : (
-                <TransferForm
-                  onClose={handleCloseAddExpense}
-                  onSaved={() => {
-                    notifyDataChanged();
-                    handleCloseAddExpense();
-                  }}
-                />
-              )}
+              <AddExpenseForm
+                onClose={handleCloseAddExpense}
+                onSaved={notifyDataChanged}
+              />
             </View>
           </View>
         )}
@@ -368,6 +351,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: Spacing.one,
     paddingHorizontal: Spacing.one,
+    overflow: 'visible',
   },
   tabButton: {
     flex: 1,
@@ -395,20 +379,24 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
+    position: 'relative',
+  },
+  centerButtonWrap: {
+    marginTop: -26,
   },
   centerButton: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     overflow: 'hidden',
-    borderWidth: 3,
-    marginTop: -12,
+    borderWidth: 3.5,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 4,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
+    elevation: 6,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.24,
+    shadowRadius: 6,
   },
   pressed: {
     opacity: 0.78,
@@ -421,37 +409,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheetContainer: {
-    height: '86%',
+    height: '64%',
     width: '100%',
     borderTopLeftRadius: Radii.large,
     borderTopRightRadius: Radii.large,
     overflow: 'hidden',
   },
-  sheetModeBar: {
+  sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  segmentedTrack: {
-    flex: 1,
-    flexDirection: 'row',
-    borderRadius: Radii.medium,
-    padding: 3,
-    gap: 2,
-  },
-  segmentedOption: {
-    flex: 1,
-    minHeight: 36,
-    borderRadius: Radii.small + 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
   },
   sheetCloseBtn: {
     width: 36,

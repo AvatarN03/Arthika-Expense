@@ -123,5 +123,15 @@ export function createMoneySourceRepository(client: DatabaseClient) {
         return find(session, id);
       });
     },
+
+    unarchive(id: string): Promise<MoneySource | null> {
+      return client.transaction(async (session) => {
+        await session.runAsync(
+          'UPDATE money_sources SET is_archived = 0, updated_at = ? WHERE id = ? AND is_archived = 1',
+          new Date().toISOString(), id,
+        );
+        return find(session, id);
+      });
+    },
   };
 }

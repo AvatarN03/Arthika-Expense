@@ -76,6 +76,7 @@ export function UpdateBalancePickerModal({
           />
         ) : (
           <UpdateBalance
+            embedded
             sourceId={selectedSource.id}
             sourceName={selectedSource.name}
             currencyCode={selectedSource.currencyCode}

@@ -21,7 +21,7 @@ import {
 import { HomeTimelineMenuModal } from '@/components/home/home-timeline-menu-modal';
 import { UpdateBalancePickerModal } from '@/components/sources/update-balance-picker-modal';
 import { ThemedView } from '@/components/themed-view';
-import { BreakdownBarChart } from '@/components/ui/breakdown-bar-chart';
+import { DonutChart } from '@/components/ui/donut-chart';
 import { SectionHeader } from '@/components/ui/section-header';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
 import { Spacing } from '@/constants/theme';
@@ -415,11 +415,22 @@ export default function HomeScreen() {
                   {hasInsightsData && (
                     <View style={styles.section}>
                       <SectionHeader title="Insights" />
-                      <BreakdownBarChart
+                      <DonutChart
                         title="Spending by category"
                         subtitle={secondaryTotals.length > 0 ? primaryCurrency : undefined}
+                        centerLabel="Spent"
                         segments={spendingChart.segments}
                         currencyCode={primaryCurrency}
+                        totalMinor={spendingChart.totalMinor}
+                        onPressSegment={(segment) => {
+                          router.navigate({
+                            pathname: '/activity',
+                            params:
+                              segment.id === '__other__'
+                                ? {}
+                                : { category: segment.label },
+                          });
+                        }}
                       />
                     </View>
                   )}

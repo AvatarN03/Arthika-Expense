@@ -47,6 +47,9 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "githubRepo": "AvatarN03/Arthika-Expense"
     }
   }
 }

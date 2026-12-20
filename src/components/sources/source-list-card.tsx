@@ -90,18 +90,16 @@ export function SourceListCard({
               </ThemedText>
             </Pressable>
 
-            {!source.isArchived && (
-              <Pressable
-                onPress={() => onOpenMenu(source.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Actions for ${source.name}`}
-                style={({ pressed }) => [
-                  styles.menuButton,
-                  pressed && { backgroundColor: theme.backgroundElement },
-                ]}>
-                <AppIcon name="more" size={18} colorKey="textSecondary" />
-              </Pressable>
-            )}
+            <Pressable
+              onPress={() => onOpenMenu(source.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Actions for ${source.name}`}
+              style={({ pressed }) => [
+                styles.menuButton,
+                pressed && { backgroundColor: theme.backgroundElement },
+              ]}>
+              <AppIcon name="more" size={18} colorKey="textSecondary" />
+            </Pressable>
           </View>
         );
       })}
