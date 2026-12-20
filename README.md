@@ -18,6 +18,26 @@ The app tracks user-recorded balances rather than claiming to connect to or veri
 
 ARTHIKA is an offline-first MVP. It does not require a login, cloud account, bank integration, or AI service.
 
+## Download & Install (Android APK)
+
+- **Latest release:** [Download ARTHIKA APK (GitHub Releases)](https://github.com/AvatarN03/Arthika-Expense/releases/latest)
+- **Current version:** `v1.1.0` (`com.arthika.expense`)
+
+### How to install
+1. Open the link above on your Android phone and download the attached `.apk` file.
+2. Tap the downloaded APK — if prompted, allow **Install unknown apps** for your browser/file manager.
+3. Open **ARTHIKA**. All data is stored locally on your device.
+
+### Updating safely
+- To check for new releases inside the app, open **Settings → About → Check for updates**.
+- Future releases keep the same `android.package` (`com.arthika.expense`) and signing keystore, so Android performs an **in-place upgrade** and preserves your SQLite database, sources, transactions, EMIs, and settings.
+- Do **not** commit `.apk` binaries to git — attach each built `.apk` to its GitHub Release tag (e.g., `v1.1.0`, `v1.2.0`).
+
+### Publishing a new release
+1. Bump `expo.version` (e.g., `1.1.0` → `1.2.0`) and increment `expo.android.versionCode` in `app.json`.
+2. Build the APK: `npx eas-cli@latest build --platform android --profile preview`.
+3. Tag & push (`git tag v1.2.0 && git push origin v1.2.0`), then create a GitHub Release on that tag and attach the downloaded `.apk`.
+
 ## Current progress
 
 The app foundation and database infrastructure are implemented.

@@ -13,12 +13,17 @@
     },
     "android": {
       "package": "com.arthika.expense",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#F6F8F7",
         "foregroundImage": "./assets/images/arthika-symbol-color.png",
         "monochromeImage": "./assets/images/arthika-symbol-color.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
     },
     "web": {
       "output": "server",
@@ -49,7 +54,15 @@
       "reactCompiler": true
     },
     "extra": {
-      "githubRepo": "AvatarN03/Arthika-Expense"
+      "githubRepo": "AvatarN03/Arthika-Expense",
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "c80a29a5-87fb-4cc5-9f99-6daf3e4342a9"
+      }
     }
   }
 }

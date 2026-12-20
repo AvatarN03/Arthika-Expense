@@ -217,16 +217,6 @@ if (privacyButton) {
   });
 }
 
-const downloadButton = document.getElementById('download-button');
-const downloadStatus = document.getElementById('download-status');
-if (downloadButton && downloadStatus) {
-  downloadButton.addEventListener('click', () => {
-    downloadStatus.textContent =
-      'Still in development. A download link will appear here when an APK is released.';
-    animateSubtlePulse([downloadStatus]);
-  });
-}
-
 const yearEl = document.getElementById('year');
 if (yearEl) {
   yearEl.textContent = String(new Date().getFullYear());
