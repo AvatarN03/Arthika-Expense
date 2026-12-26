@@ -8,6 +8,7 @@ import { SectionHeader } from '@/components/ui/section-header';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Radii, Spacing, type ThemeColor } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
+import type { PersonalReminder } from '@/database/repositories/reminders';
 import type { Transaction } from '@/database/repositories/transactions';
 import type { UpcomingEmiPreviewResult } from '@/domain/spending-summary';
 import {
@@ -92,35 +93,100 @@ export function HomeQuickSetup() {
 
 type HomeUpcomingEmisSectionProps = {
   preview: UpcomingEmiPreviewResult;
+  reminders?: readonly PersonalReminder[];
   sourceNameById: ReadonlyMap<string, string>;
   horizonEndDate: string;
 };
 
 export function HomeUpcomingEmisSection({
   preview,
+  reminders = [],
   sourceNameById,
   horizonEndDate,
 }: HomeUpcomingEmisSectionProps) {
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
 
-  if (preview.items.length === 0) return null;
+  if (preview.items.length === 0 && reminders.length === 0) return null;
+
+  const today = new Date();
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
   return (
     <View style={styles.section}>
       <SectionHeader
-        title="Upcoming EMIs"
+        title="Upcoming"
         accessory={
           <Pressable
             onPress={() => router.push('/emis')}
             accessibilityRole="button"
-            accessibilityLabel="View all upcoming EMIs"
+            accessibilityLabel="View all due items"
             style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
             <ThemedText type="linkPrimary">View all</ThemedText>
           </Pressable>
         }
       />
       <View style={styles.cardList}>
+        {reminders.map((rem) => {
+          const isOverdue = rem.dueDate < todayStr;
+          const isToday = rem.dueDate === todayStr;
+          const isCollect = rem.direction === 'collect';
+          const statusText = isOverdue
+            ? 'Overdue'
+            : isToday
+              ? 'Due today'
+              : `Due ${formatYyyyMmDdShort(rem.dueDate)}`;
+          const iconColor: ThemeColor = isOverdue
+            ? 'destructive'
+            : isToday
+              ? 'warning'
+              : isCollect
+                ? 'positive'
+                : 'primary';
+          return (
+            <Pressable
+              key={`rem-${rem.id}`}
+              onPress={() => router.push('/emis')}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.activityCard,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+                pressed && styles.pressed,
+              ]}>
+              <IconBadge
+                name={isCollect ? 'income' : 'expense'}
+                size={36}
+                colorKey={iconColor}
+              />
+              <View style={styles.rowDetails}>
+                <View style={styles.rowTitleLine}>
+                  <ThemedText type="smallBold" numberOfLines={1}>
+                    {rem.title}
+                  </ThemedText>
+                  {(isOverdue || isToday) && (
+                    <StatusBadge
+                      label={isOverdue ? 'Overdue' : 'Due today'}
+                      tone={isOverdue ? 'destructive' : 'warning'}
+                      compact
+                    />
+                  )}
+                </View>
+                <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                  {`${isCollect ? 'Collect' : 'Pay'} · ${statusText}`}
+                </ThemedText>
+              </View>
+              {rem.amountMinor !== null && (
+                <ThemedText
+                  type="smallBold"
+                  themeColor={isCollect ? 'positive' : 'text'}
+                  style={styles.tabularAmount}
+                  accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                  {formatAmount(rem.amountMinor, rem.currencyCode)}
+                </ThemedText>
+              )}
+            </Pressable>
+          );
+        })}
         {preview.items.map((item) => {
           const statusText =
             item.status === 'overdue'

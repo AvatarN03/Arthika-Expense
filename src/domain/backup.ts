@@ -8,7 +8,7 @@
 
 export const BACKUP_FORMAT = 'arthika-backup';
 export const BACKUP_FORMAT_VERSION = 1;
-export const SUPPORTED_BACKUP_SCHEMA_VERSION = 11;
+export const SUPPORTED_BACKUP_SCHEMA_VERSION = 12;
 export const RESTORE_POLICY = 'replace-all' as const;
 
 export type BackupMoneySourceType = 'bank' | 'cash' | 'wallet' | 'card';
@@ -16,6 +16,8 @@ export type BackupTransactionType = 'expense' | 'income' | 'transfer' | 'adjustm
 export type BackupTransactionDirection = 'debit' | 'credit';
 export type BackupEmiFrequency = 'monthly' | 'weekly' | 'quarterly';
 export type BackupEmiStatus = 'active' | 'paused' | 'completed';
+export type BackupReminderDirection = 'collect' | 'pay';
+export type BackupReminderStatus = 'open' | 'settled';
 
 export type BackupMoneySource = {
   id: string;
@@ -85,6 +87,22 @@ export type BackupAppSetting = {
   updatedAt: string;
 };
 
+export type BackupReminder = {
+  id: string;
+  title: string;
+  direction: BackupReminderDirection;
+  amountMinor: number | null;
+  currencyCode: string;
+  dueDate: string;
+  notes: string | null;
+  notifyEnabled: boolean;
+  status: BackupReminderStatus;
+  settledAt: string | null;
+  settledTransactionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type BackupDataV1 = {
   moneySources: BackupMoneySource[];
   transactions: BackupTransaction[];
@@ -92,6 +110,7 @@ export type BackupDataV1 = {
   emiSchedules: BackupEmiSchedule[];
   emiPayments: BackupEmiPayment[];
   appSettings: BackupAppSetting[];
+  reminders?: BackupReminder[];
 };
 
 export type BackupDocumentV1 = {
@@ -111,6 +130,7 @@ export type BackupSummary = {
   emiScheduleCount: number;
   emiPaymentCount: number;
   settingCount: number;
+  reminderCount: number;
 };
 
 const BLOCKED_SETTING_KEY_PATTERN =
@@ -121,6 +141,8 @@ const TRANSACTION_TYPES = new Set<string>(['expense', 'income', 'transfer', 'adj
 const TRANSACTION_DIRECTIONS = new Set<string>(['debit', 'credit']);
 const EMI_FREQUENCIES = new Set<string>(['monthly', 'weekly', 'quarterly']);
 const EMI_STATUSES = new Set<string>(['active', 'paused', 'completed']);
+const REMINDER_DIRECTIONS = new Set<string>(['collect', 'pay']);
+const REMINDER_STATUSES = new Set<string>(['open', 'settled']);
 
 /**
  * Returns true if an `app_settings` key is reserved for security/authentication
@@ -391,6 +413,50 @@ function validateAppSetting(raw: unknown, index: number): BackupAppSetting {
   };
 }
 
+function validateReminder(raw: unknown, index: number): BackupReminder {
+  const label = `reminders[${index}]`;
+  const rec = asRecord(raw, label);
+  const direction = assertNonEmptyText(rec.direction, `${label}.direction`);
+  if (!REMINDER_DIRECTIONS.has(direction)) {
+    throw new Error(`${label}.direction '${direction}' is invalid.`);
+  }
+  const status = assertNonEmptyText(rec.status, `${label}.status`);
+  if (!REMINDER_STATUSES.has(status)) {
+    throw new Error(`${label}.status '${status}' is invalid.`);
+  }
+  const amountMinor =
+    rec.amountMinor === null || rec.amountMinor === undefined
+      ? null
+      : assertPositiveSafeInteger(rec.amountMinor, `${label}.amountMinor`);
+  const settledAt =
+    rec.settledAt === null || rec.settledAt === undefined
+      ? null
+      : assertUtcIsoTimestamp(rec.settledAt, `${label}.settledAt`);
+  const settledTransactionId = assertOptionalText(
+    rec.settledTransactionId,
+    `${label}.settledTransactionId`,
+  );
+  if (typeof rec.notifyEnabled !== 'boolean') {
+    throw new Error(`${label}.notifyEnabled must be a boolean.`);
+  }
+
+  return {
+    id: assertNonEmptyText(rec.id, `${label}.id`),
+    title: assertNonEmptyText(rec.title, `${label}.title`),
+    direction: direction as BackupReminderDirection,
+    amountMinor,
+    currencyCode: assertCurrencyCode(rec.currencyCode, `${label}.currencyCode`),
+    dueDate: assertYyyyMmDdDate(rec.dueDate, `${label}.dueDate`),
+    notes: assertOptionalText(rec.notes, `${label}.notes`),
+    notifyEnabled: rec.notifyEnabled,
+    status: status as BackupReminderStatus,
+    settledAt,
+    settledTransactionId,
+    createdAt: assertUtcIsoTimestamp(rec.createdAt, `${label}.createdAt`),
+    updatedAt: assertUtcIsoTimestamp(rec.updatedAt, `${label}.updatedAt`),
+  };
+}
+
 function collectUniqueIds<T extends { id: string }>(items: readonly T[], label: string): Set<string> {
   const ids = new Set<string>();
   for (const item of items) {
@@ -434,12 +500,17 @@ export function validateBackupDocument(input: unknown): BackupDocumentV1 {
   const emiSchedules = asArray(rawData.emiSchedules, 'data.emiSchedules').map(validateEmiSchedule);
   const emiPayments = asArray(rawData.emiPayments, 'data.emiPayments').map(validateEmiPayment);
   const appSettings = asArray(rawData.appSettings, 'data.appSettings').map(validateAppSetting);
+  const reminders =
+    rawData.reminders === undefined
+      ? []
+      : asArray(rawData.reminders, 'data.reminders').map(validateReminder);
 
   const sourceIds = collectUniqueIds(moneySources, 'moneySources');
   const transactionIds = collectUniqueIds(transactions, 'transactions');
   collectUniqueIds(reconciliations, 'reconciliations');
   const scheduleIds = collectUniqueIds(emiSchedules, 'emiSchedules');
   collectUniqueIds(emiPayments, 'emiPayments');
+  collectUniqueIds(reminders, 'reminders');
 
   const settingKeys = new Set<string>();
   for (const setting of appSettings) {
@@ -517,6 +588,17 @@ export function validateBackupDocument(input: unknown): BackupDocumentV1 {
     paidOccurrenceKeys.add(key);
   }
 
+  for (const reminder of reminders) {
+    if (
+      reminder.settledTransactionId !== null &&
+      !transactionIds.has(reminder.settledTransactionId)
+    ) {
+      throw new Error(
+        `Reminder '${reminder.id}' references missing transaction '${reminder.settledTransactionId}'.`,
+      );
+    }
+  }
+
   return {
     format: BACKUP_FORMAT,
     formatVersion: BACKUP_FORMAT_VERSION,
@@ -529,6 +611,7 @@ export function validateBackupDocument(input: unknown): BackupDocumentV1 {
       emiSchedules,
       emiPayments,
       appSettings,
+      reminders,
     },
   };
 }
@@ -584,5 +667,6 @@ export function summarizeBackupDocument(doc: BackupDocumentV1): BackupSummary {
     emiScheduleCount: doc.data.emiSchedules.length,
     emiPaymentCount: doc.data.emiPayments.length,
     settingCount: doc.data.appSettings.length,
+    reminderCount: doc.data.reminders?.length ?? 0,
   };
 }

@@ -38,6 +38,7 @@ export function RestoreConfirmationModal({
     { label: 'Reconciliations', value: String(summary.reconciliationCount) },
     { label: 'EMI schedules', value: String(summary.emiScheduleCount) },
     { label: 'EMI payments', value: String(summary.emiPaymentCount) },
+    { label: 'Reminders', value: String(summary.reminderCount) },
   ];
 
   return (

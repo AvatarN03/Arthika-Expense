@@ -226,38 +226,119 @@ if (privacyButton) {
 const downloadLinks = document.querySelectorAll('[data-apk-download]');
 const downloadButton = document.getElementById('download-button');
 const downloadStatus = document.getElementById('download-status');
+const versionSelect = document.getElementById('version-select');
+
+const FALLBACK_RELEASES = [
+  {
+    version: 'v1.3.0',
+    url: 'https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.3.0/ARTHIKA-v1.3.0.apk',
+    publishedAt: null,
+  },
+  {
+    version: 'v1.2.0',
+    url: 'https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.2.0/ARTHIKA-v1.2.0.apk',
+    publishedAt: null,
+  },
+  {
+    version: 'v1.1.0',
+    url: 'https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.1.0/ARTHIKA-v1.1.0.apk',
+    publishedAt: null,
+  },
+];
+
+let availableReleases = [...FALLBACK_RELEASES];
+
+function formatReleaseDate(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function applySelectedRelease(entry, isLatest) {
+  if (!entry) return;
+  for (const link of downloadLinks) {
+    link.href = entry.url;
+  }
+  for (const versionEl of document.querySelectorAll('[data-release-version]')) {
+    versionEl.textContent = entry.version;
+  }
+  if (downloadButton) {
+    const arrow = downloadButton.querySelector('.release-arrow');
+    downloadButton.textContent = `Download APK (${entry.version})`;
+    if (arrow) downloadButton.appendChild(arrow);
+  }
+  if (downloadStatus) {
+    const dateLabel = formatReleaseDate(entry.publishedAt);
+    const meta = [
+      isLatest ? `${entry.version} (Latest)` : entry.version,
+      dateLabel ? `Released ${dateLabel}` : '',
+      'Android 7+',
+      'In-place updates keep your local data.',
+    ].filter(Boolean);
+    downloadStatus.textContent = meta.join(' · ');
+  }
+}
+
+function renderReleaseOptions(releases) {
+  if (!versionSelect) return;
+  versionSelect.replaceChildren();
+  releases.forEach((entry, index) => {
+    const option = document.createElement('option');
+    option.value = entry.version;
+    option.textContent = index === 0 ? `${entry.version} (Latest)` : entry.version;
+    versionSelect.appendChild(option);
+  });
+  versionSelect.value = releases[0]?.version ?? '';
+}
+
+if (versionSelect) {
+  versionSelect.addEventListener('change', () => {
+    const idx = availableReleases.findIndex((item) => item.version === versionSelect.value);
+    if (idx !== -1) {
+      applySelectedRelease(availableReleases[idx], idx === 0);
+    }
+  });
+}
+
 if (downloadLinks.length) {
-  fetch('https://api.github.com/repos/AvatarN03/Arthika-Expense/releases/latest', {
+  fetch('https://api.github.com/repos/AvatarN03/Arthika-Expense/releases?per_page=20', {
     headers: { Accept: 'application/vnd.github+json' },
   })
     .then((res) => (res.ok ? res.json() : null))
-    .then((release) => {
-      if (!release || !Array.isArray(release.assets)) return;
-      const apk = release.assets.find(
-        (asset) =>
-          typeof asset?.name === 'string' &&
-          asset.name.toLowerCase().endsWith('.apk') &&
-          typeof asset?.browser_download_url === 'string'
-      );
-      if (!apk) return;
-      for (const link of downloadLinks) {
-        link.href = apk.browser_download_url;
+    .then((releases) => {
+      if (!Array.isArray(releases)) return;
+      const parsed = [];
+      for (const release of releases) {
+        if (!release || release.draft || release.prerelease || !Array.isArray(release.assets)) {
+          continue;
+        }
+        const apk = release.assets.find(
+          (asset) =>
+            typeof asset?.name === 'string' &&
+            asset.name.toLowerCase().endsWith('.apk') &&
+            typeof asset?.browser_download_url === 'string' &&
+            asset.browser_download_url.startsWith('https://')
+        );
+        const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : '';
+        if (!apk || !tag) continue;
+        parsed.push({
+          version: tag,
+          url: apk.browser_download_url,
+          publishedAt: typeof release.published_at === 'string' ? release.published_at : null,
+        });
       }
-      const version = typeof release.tag_name === 'string' ? release.tag_name : 'Latest';
-      for (const versionEl of document.querySelectorAll('[data-release-version]')) {
-        versionEl.textContent = version;
-      }
-      if (downloadButton) {
-        const arrow = downloadButton.querySelector('.release-arrow');
-        downloadButton.textContent = `Download APK (${version})`;
-        if (arrow) downloadButton.appendChild(arrow);
-      }
-      if (downloadStatus) {
-        downloadStatus.textContent = `${version} · Android 7+ · In-place updates keep your local data.`;
-      }
+      if (!parsed.length) return;
+      availableReleases = parsed;
+      renderReleaseOptions(availableReleases);
+      applySelectedRelease(availableReleases[0], true);
     })
     .catch(() => {
-      // Keep the hardcoded direct APK fallback URL if GitHub API is unreachable.
+      // Keep the fallback release list if GitHub API is unreachable.
     });
 }
 

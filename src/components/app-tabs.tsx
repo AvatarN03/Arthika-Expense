@@ -28,7 +28,7 @@ const PRIMARY_TABS: readonly {
     { name: 'index', href: '/', label: 'Home', icon: 'home' },
     { name: 'sources', href: '/sources', label: 'Sources', icon: 'bank' },
     { name: 'activity', href: '/activity', label: 'Activity', icon: 'list' },
-    { name: 'emis', href: '/emis', label: 'EMIs', icon: 'calendar' },
+    { name: 'emis', href: '/emis', label: 'Due', icon: 'calendar' },
   ];
 
 const SWIPE_DISTANCE_THRESHOLD = 48;

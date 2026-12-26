@@ -10,6 +10,7 @@ import { createAppSettings } from "./008-app-settings";
 import { addExpenseCategory } from "./009-expense-categories";
 import { addIncomeTransactionType } from "./010-income-transactions";
 import { addCardMoneySourceType } from "./011-card-money-source";
+import { createRemindersTable } from "./012-reminders";
 
 export type Migration = {
   version: number;
@@ -40,6 +41,11 @@ export const migrations: readonly Migration[] = [
     name: "card-money-source",
     up: addCardMoneySourceType,
     disableForeignKeys: true,
+  },
+  {
+    version: 12,
+    name: "reminders",
+    up: createRemindersTable,
   },
 ];
 

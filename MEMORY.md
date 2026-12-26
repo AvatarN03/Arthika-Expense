@@ -4,10 +4,10 @@ Quick reference for future sessions so agents don't need to re-analyze the codeb
 
 ## Overview
 - **App:** **ARTHIKA** — offline-first, local-only personal expense tracker.
-- **Version:** `1.2.0` (`app.json` & `package.json`, `android.versionCode: 2`)
+- **Version:** `1.3.0` (`app.json` & `package.json`, `android.versionCode: 3`)
 - **Android Package / iOS Bundle ID:** `com.arthika.expense`
 - **Stack:** Expo SDK 58 · React Native 0.88 · React 19 · TypeScript · Expo Router (`src/app/`) · `expo-sqlite` · `expo-secure-store` · `expo-notifications` · `expo-local-authentication`
-- **SQLite Schema Version:** **`11`** (`SUPPORTED_BACKUP_SCHEMA_VERSION = 11`)
+- **SQLite Schema Version:** **`12`** (`SUPPORTED_BACKUP_SCHEMA_VERSION = 12`)
 - **Core Goal:** Calm, fast, auditable offline-first expense tracking. Do **not** add cloud sync, bank/SMS scraping, crypto/investments, or shared wallets.
 
 ## Key Commands & Notes

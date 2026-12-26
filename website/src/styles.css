@@ -1818,6 +1818,53 @@ h2 em {
   margin: 0 0 22px;
 }
 
+.release-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.release-version-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--footer-muted);
+}
+
+.release-select {
+  appearance: none;
+  background-color: transparent;
+  color: var(--footer-text);
+  border: 1px solid var(--footer-btn-border);
+  border-radius: 8px;
+  padding: 8px 34px 8px 12px;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  min-height: 40px;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--footer-text) 50%),
+    linear-gradient(135deg, var(--footer-text) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease);
+}
+
+.release-select:hover,
+.release-select:focus-visible {
+  border-color: var(--footer-accent);
+  background-color: var(--footer-btn-hover-bg);
+  outline: none;
+}
+
+.release-select option {
+  background: #10261F;
+  color: #F4FAF7;
+}
+
 .release-button {
   display: inline-flex;
   align-items: center;

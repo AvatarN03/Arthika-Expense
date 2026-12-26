@@ -9,6 +9,9 @@ import {
   type EmiOccurrenceRow,
 } from '@/components/emis/emi-occurrence-card';
 import { EmiScheduleCard } from '@/components/emis/emi-schedule-card';
+import { PersonalReminderCard } from '@/components/emis/personal-reminder-card';
+import { ReminderFormModal } from '@/components/emis/reminder-form-modal';
+import { SettleReminderModal } from '@/components/emis/settle-reminder-modal';
 import { ShortfallWarningsCard } from '@/components/emis/shortfall-warnings-card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -18,6 +21,7 @@ import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SectionHeader } from '@/components/ui/section-header';
+import { SelectableChip } from '@/components/ui/selectable-chip';
 import { SortMenuModal, type SortMenuOption } from '@/components/ui/sort-menu-modal';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
 import { useToast } from '@/components/ui/toast';
@@ -41,6 +45,11 @@ import {
   DEFAULT_REMINDER_PREFERENCES,
   type ReminderPreferences,
 } from '@/database/repositories/reminder-preferences';
+import {
+  createReminderRepository,
+  type CreatePersonalReminder,
+  type PersonalReminder,
+} from '@/database/repositories/reminders';
 import {
   createTransactionRepository,
   type EmiPayment,
@@ -69,7 +78,25 @@ import {
   rescheduleEmiSchedule,
 } from '@/services/emi-reminders';
 import { notificationService } from '@/services/notifications';
+import {
+  cancelPersonalReminderNotification,
+  syncPersonalReminders,
+} from '@/services/personal-reminders';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
+
+type DueFilter = 'all' | 'emis' | 'collect' | 'pay';
+
+const DUE_FILTER_OPTIONS: readonly { value: DueFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'emis', label: 'EMIs' },
+  { value: 'collect', label: 'Collect' },
+  { value: 'pay', label: 'Pay' },
+];
+
+const ADD_MENU_OPTIONS: readonly SortMenuOption<'reminder' | 'emi'>[] = [
+  { value: 'reminder', label: 'Add reminder (Collect / Pay)' },
+  { value: 'emi', label: 'Add EMI (Recurring)' },
+];
 
 type EmiSortOrder = 'default' | 'name-asc' | 'amount-desc' | 'start-date';
 
@@ -102,6 +129,23 @@ export default function EmisScreen() {
     () => createReminderPreferencesRepository(client),
     [client],
   );
+  const reminderRepository = useMemo(
+    () => createReminderRepository(client),
+    [client],
+  );
+
+  const [dueFilter, setDueFilter] = useState<DueFilter>('all');
+  const [isAddMenuVisible, setAddMenuVisible] = useState(false);
+  const [personalReminders, setPersonalReminders] = useState<PersonalReminder[]>([]);
+  const [isReminderFormVisible, setReminderFormVisible] = useState(false);
+  const [editingReminder, setEditingReminder] = useState<PersonalReminder | null>(null);
+  const [settleTarget, setSettleTarget] = useState<PersonalReminder | null>(null);
+  const [isSettlingReminder, setIsSettlingReminder] = useState(false);
+  const [deleteReminderTarget, setDeleteReminderTarget] = useState<PersonalReminder | null>(null);
+  const [isDeletingReminder, setIsDeletingReminder] = useState(false);
+  const [reopenReminderTarget, setReopenReminderTarget] = useState<PersonalReminder | null>(null);
+  const [isReopeningReminder, setIsReopeningReminder] = useState(false);
+  const [showSettledReminders, setShowSettledReminders] = useState(false);
 
   const [schedules, setSchedules] = useState<EmiSchedule[]>([]);
   const [sources, setSources] = useState<MoneySource[]>([]);
@@ -144,14 +188,16 @@ export default function EmisScreen() {
         transactionRepository.listAllEmiPayments(),
         transactionRepository.listLedgerEntries(),
         preferencesRepository.get(),
+        reminderRepository.list(),
       ])
-        .then(([emiList, sourceList, payments, entries, prefs]) => {
+        .then(([emiList, sourceList, payments, entries, prefs, reminderList]) => {
           if (isCancelled?.()) return;
           setSchedules(emiList);
           setSources(sourceList);
           setEmiPayments(payments);
           setLedgerEntries(entries);
           setReminderPrefs(prefs);
+          setPersonalReminders(reminderList);
           setLoadError(null);
           void syncAllRemindersFromData({
             schedules: emiList,
@@ -159,6 +205,11 @@ export default function EmisScreen() {
             ledgerEntries: entries,
             paidOccurrences: payments,
             preferences: prefs,
+            redactAmounts: redactReminderAmounts,
+          }).catch(() => {});
+          void syncPersonalReminders({
+            reminders: reminderList,
+            reminderHour: prefs.reminderHour,
             redactAmounts: redactReminderAmounts,
           }).catch(() => {});
         })
@@ -177,6 +228,7 @@ export default function EmisScreen() {
       sourceRepository,
       transactionRepository,
       preferencesRepository,
+      reminderRepository,
       redactReminderAmounts,
     ],
   );
@@ -438,12 +490,137 @@ export default function EmisScreen() {
     }
   }
 
+  async function handleSaveReminder(input: CreatePersonalReminder, editingId?: string) {
+    if (editingId) {
+      await reminderRepository.update(editingId, input);
+      showToast('Reminder updated.', 'positive');
+    } else {
+      await reminderRepository.create(input);
+      if (input.notifyEnabled) {
+        const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
+        if (status === 'undetermined') {
+          await notificationService.requestPermissions().catch(() => 'unsupported' as const);
+        }
+      }
+      showToast('Reminder added.', 'positive');
+    }
+    notifyDataChanged();
+    await refresh();
+  }
+
+  async function handleConfirmSettleReminder(
+    reminder: PersonalReminder,
+    recordSourceId: string | null,
+  ) {
+    if (isSettlingReminder) return;
+    setIsSettlingReminder(true);
+    setActionError(null);
+    try {
+      await reminderRepository.markSettled(reminder.id, { recordSourceId });
+      void cancelPersonalReminderNotification(reminder.id).catch(() => {});
+      setSettleTarget(null);
+      showToast(
+        recordSourceId
+          ? reminder.direction === 'collect'
+            ? 'Marked received & logged as income.'
+            : 'Marked paid & logged as expense.'
+          : reminder.direction === 'collect'
+            ? 'Reminder marked received.'
+            : 'Reminder marked paid.',
+        'positive',
+      );
+      notifyDataChanged();
+      await refresh();
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to settle this reminder.',
+      );
+    } finally {
+      setIsSettlingReminder(false);
+    }
+  }
+
+  async function handleConfirmReopenReminder() {
+    if (!reopenReminderTarget || isReopeningReminder) return;
+    setIsReopeningReminder(true);
+    setActionError(null);
+    try {
+      await reminderRepository.reopen(reopenReminderTarget.id);
+      setReopenReminderTarget(null);
+      showToast('Reminder reopened.', 'info');
+      notifyDataChanged();
+      await refresh();
+    } catch (cause) {
+      setReopenReminderTarget(null);
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to reopen this reminder.',
+      );
+    } finally {
+      setIsReopeningReminder(false);
+    }
+  }
+
+  async function handleConfirmDeleteReminder() {
+    if (!deleteReminderTarget || isDeletingReminder) return;
+    const id = deleteReminderTarget.id;
+    setIsDeletingReminder(true);
+    setActionError(null);
+    try {
+      await reminderRepository.remove(id);
+      void cancelPersonalReminderNotification(id).catch(() => {});
+      setDeleteReminderTarget(null);
+      showToast('Reminder deleted.', 'info');
+      notifyDataChanged();
+      await refresh();
+    } catch (cause) {
+      setDeleteReminderTarget(null);
+      setActionError(
+        cause instanceof Error ? cause.message : 'Unable to delete this reminder.',
+      );
+    } finally {
+      setIsDeletingReminder(false);
+    }
+  }
+
+  const filteredReminders = useMemo(() => {
+    if (dueFilter === 'emis') return [];
+    if (dueFilter === 'collect' || dueFilter === 'pay') {
+      return personalReminders.filter((item) => item.direction === dueFilter);
+    }
+    return personalReminders;
+  }, [personalReminders, dueFilter]);
+
+  const openReminders = useMemo(
+    () => filteredReminders.filter((item) => item.status === 'open'),
+    [filteredReminders],
+  );
+  const settledReminders = useMemo(
+    () => filteredReminders.filter((item) => item.status === 'settled'),
+    [filteredReminders],
+  );
+
+  const openReminderCount = useMemo(
+    () => personalReminders.filter((item) => item.status === 'open').length,
+    [personalReminders],
+  );
+  const showPersonalSection = dueFilter !== 'emis';
+  const showEmiSection = dueFilter === 'all' || dueFilter === 'emis';
+
+  const summaryParts: string[] = [];
+  if (openReminderCount > 0) {
+    summaryParts.push(`${openReminderCount} ${openReminderCount === 1 ? 'reminder' : 'reminders'}`);
+  }
+  if (totalUnpaidCount > 0 && commitmentTotals.length > 0) {
+    summaryParts.push(
+      `${totalUnpaidCount} ${totalUnpaidCount === 1 ? 'EMI' : 'EMIs'} due · ${commitmentTotals
+        .map((item) => formatAmount(item.committedMinor, item.currencyCode))
+        .join(' · ')}`,
+    );
+  }
   const commitmentSummaryText =
-    totalUnpaidCount > 0 && commitmentTotals.length > 0
-      ? `Next ${DEFAULT_COMMITMENT_HORIZON_DAYS}d · ${totalUnpaidCount} unpaid · ${commitmentTotals
-          .map((item) => formatAmount(item.committedMinor, item.currencyCode))
-          .join(' · ')}`
-      : 'Recurring payment commitments';
+    summaryParts.length > 0
+      ? summaryParts.join(' · ')
+      : 'EMIs and personal reminders';
 
   return (
     <ThemedView style={styles.screen}>
@@ -463,14 +640,14 @@ export default function EmisScreen() {
           }>
           <View style={styles.headerRow}>
             <View style={styles.headerText}>
-              <ThemedText type="title">EMIs</ThemedText>
+              <ThemedText type="title">Due</ThemedText>
               <ThemedText
                 type="label"
                 themeColor="textSecondary"
                 numberOfLines={1}
                 accessibilityLabel={
                   isPrivacyEnabled && totalUnpaidCount > 0
-                    ? `Next ${DEFAULT_COMMITMENT_HORIZON_DAYS} days, ${totalUnpaidCount} unpaid, amount hidden`
+                    ? `${totalUnpaidCount} unpaid EMIs, amount hidden`
                     : undefined
                 }>
                 {commitmentSummaryText}
@@ -478,9 +655,9 @@ export default function EmisScreen() {
             </View>
 
             <Pressable
-              onPress={() => setAddVisible(true)}
+              onPress={() => setAddMenuVisible(true)}
               accessibilityRole="button"
-              accessibilityLabel="Add EMI"
+              accessibilityLabel="Add reminder or EMI"
               hitSlop={4}
               style={({ pressed }) => [
                 styles.addButton,
@@ -489,16 +666,33 @@ export default function EmisScreen() {
               ]}>
               <AppIcon name="add" size={16} colorKey="primaryForeground" />
               <ThemedText type="label" themeColor="primaryForeground">
-                Add EMI
+                Add
               </ThemedText>
             </Pressable>
           </View>
 
-          <ShortfallWarningsCard
-            shortfalls={shortfalls}
-            sourceNameById={sourceNameById}
-            horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
-          />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterRow}>
+            {DUE_FILTER_OPTIONS.map((opt) => (
+              <SelectableChip
+                key={opt.value}
+                label={opt.label}
+                selected={dueFilter === opt.value}
+                accessibilityRole="radio"
+                onPress={() => setDueFilter(opt.value)}
+              />
+            ))}
+          </ScrollView>
+
+          {showEmiSection && (
+            <ShortfallWarningsCard
+              shortfalls={shortfalls}
+              sourceNameById={sourceNameById}
+              horizonDays={DEFAULT_COMMITMENT_HORIZON_DAYS}
+            />
+          )}
 
           {actionError && (
             <ThemedText themeColor="destructive" accessibilityRole="alert">
@@ -506,23 +700,133 @@ export default function EmisScreen() {
             </ThemedText>
           )}
 
-          {isLoading && schedules.length === 0 ? (
-            <LoadingCard message="Loading EMIs…" />
+          {isLoading && schedules.length === 0 && personalReminders.length === 0 ? (
+            <LoadingCard message="Loading due items…" />
           ) : loadError ? (
             <ErrorCard message={loadError} onAction={refresh} />
-          ) : schedules.length === 0 ? (
-            <Card style={styles.emptyCard}>
-              <EmptyState
-                title="No EMI schedules yet"
-                description="Add a recurring loan or instalment to track upcoming due dates and reminders."
-              />
-              <Button label="Add EMI" onPress={() => setAddVisible(true)} />
-            </Card>
           ) : (
             <>
-              <View style={styles.section}>
-                <SectionHeader
-                  title="Upcoming"
+              {showPersonalSection && (
+                <View style={styles.section}>
+                  <SectionHeader
+                    title={
+                      dueFilter === 'collect'
+                        ? 'To collect'
+                        : dueFilter === 'pay'
+                          ? 'To pay'
+                          : 'Reminders'
+                    }
+                    accessory={
+                      <ThemedText type="label" themeColor="textSecondary">
+                        {`${openReminders.length} open`}
+                      </ThemedText>
+                    }
+                  />
+                  {openReminders.length === 0 ? (
+                    dueFilter !== 'all' || schedules.length === 0 ? (
+                      <Card style={styles.emptyCard}>
+                        <EmptyState
+                          title={
+                            dueFilter === 'collect'
+                              ? 'Nothing to collect'
+                              : dueFilter === 'pay'
+                                ? 'Nothing to pay'
+                                : 'No reminders yet'
+                          }
+                          description="Track money to collect from friends, trip splits, or one-time payments."
+                        />
+                        <Button
+                          label="Add reminder"
+                          onPress={() => {
+                            setEditingReminder(null);
+                            setReminderFormVisible(true);
+                          }}
+                        />
+                      </Card>
+                    ) : (
+                      <Card style={styles.caughtUpCard}>
+                        <ThemedText type="small" themeColor="textSecondary">
+                          No open personal reminders. Tap + Add to track money to collect or pay.
+                        </ThemedText>
+                      </Card>
+                    )
+                  ) : (
+                    <Card style={styles.groupCard}>
+                      {openReminders.map((reminder, index) => (
+                        <PersonalReminderCard
+                          key={reminder.id}
+                          reminder={reminder}
+                          separated={index > 0}
+                          onSettle={setSettleTarget}
+                          onReopen={setReopenReminderTarget}
+                          onEdit={(item) => {
+                            setEditingReminder(item);
+                            setReminderFormVisible(true);
+                          }}
+                          onDelete={setDeleteReminderTarget}
+                        />
+                      ))}
+                    </Card>
+                  )}
+
+                  {settledReminders.length > 0 && (
+                    <View style={styles.section}>
+                      <Pressable
+                        onPress={() => setShowSettledReminders((v) => !v)}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: showSettledReminders }}
+                        style={({ pressed }) => [
+                          styles.pastToggleRow,
+                          pressed && styles.pressed,
+                        ]}>
+                        <ThemedText type="label" themeColor="textSecondary">
+                          {`Settled reminders (${settledReminders.length})`}
+                        </ThemedText>
+                        <AppIcon
+                          name={showSettledReminders ? 'chevron-up' : 'chevron-down'}
+                          size={15}
+                          colorKey="textSecondary"
+                        />
+                      </Pressable>
+                      {showSettledReminders && (
+                        <Card style={styles.groupCard}>
+                          {settledReminders.map((reminder, index) => (
+                            <PersonalReminderCard
+                              key={reminder.id}
+                              reminder={reminder}
+                              separated={index > 0}
+                              onSettle={setSettleTarget}
+                              onReopen={setReopenReminderTarget}
+                              onEdit={(item) => {
+                                setEditingReminder(item);
+                                setReminderFormVisible(true);
+                              }}
+                              onDelete={setDeleteReminderTarget}
+                            />
+                          ))}
+                        </Card>
+                      )}
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {showEmiSection && (
+                schedules.length === 0 ? (
+                  dueFilter === 'emis' ? (
+                    <Card style={styles.emptyCard}>
+                      <EmptyState
+                        title="No EMI schedules yet"
+                        description="Add a recurring loan or instalment to track upcoming due dates and reminders."
+                      />
+                      <Button label="Add EMI" onPress={() => setAddVisible(true)} />
+                    </Card>
+                  ) : null
+                ) : (
+                  <>
+                    <View style={styles.section}>
+                      <SectionHeader
+                        title="Upcoming EMIs"
                   accessory={
                     <ThemedText type="label" themeColor="textSecondary">
                       {isLoading
@@ -669,6 +973,9 @@ export default function EmisScreen() {
                   )}
                 </View>
               )}
+                  </>
+                )
+              )}
             </>
           )}
         </ScrollView>
@@ -773,6 +1080,77 @@ export default function EmisScreen() {
       />
 
       <SortMenuModal
+        visible={isAddMenuVisible}
+        title="Add to Due"
+        options={ADD_MENU_OPTIONS}
+        selectedValue="reminder"
+        onSelect={(choice) => {
+          if (choice === 'reminder') {
+            setEditingReminder(null);
+            setReminderFormVisible(true);
+          } else {
+            setAddVisible(true);
+          }
+        }}
+        onClose={() => setAddMenuVisible(false)}
+      />
+
+      {isReminderFormVisible && (
+        <ReminderFormModal
+          key={editingReminder?.id ?? 'new'}
+          visible={isReminderFormVisible}
+          editing={editingReminder}
+          onClose={() => {
+            setReminderFormVisible(false);
+            setEditingReminder(null);
+          }}
+          onSave={handleSaveReminder}
+        />
+      )}
+
+      <SettleReminderModal
+        key={settleTarget?.id ?? 'none'}
+        reminder={settleTarget}
+        sources={sources}
+        isBusy={isSettlingReminder}
+        onClose={() => setSettleTarget(null)}
+        onConfirm={handleConfirmSettleReminder}
+      />
+
+      <ConfirmDialog
+        visible={reopenReminderTarget !== null}
+        title="Reopen reminder?"
+        message={
+          reopenReminderTarget
+            ? `Move "${reopenReminderTarget.title}" back to open reminders?`
+            : ''
+        }
+        confirmLabel={isReopeningReminder ? 'Reopening…' : 'Reopen'}
+        confirmVariant="primary"
+        busy={isReopeningReminder}
+        onCancel={() => setReopenReminderTarget(null)}
+        onConfirm={() => {
+          void handleConfirmReopenReminder();
+        }}
+      />
+
+      <ConfirmDialog
+        visible={deleteReminderTarget !== null}
+        title="Delete reminder?"
+        message={
+          deleteReminderTarget
+            ? `Remove "${deleteReminderTarget.title}"? Any transaction already logged in Activity will remain intact.`
+            : ''
+        }
+        confirmLabel={isDeletingReminder ? 'Deleting…' : 'Delete'}
+        busy={isDeletingReminder}
+        onCancel={() => setDeleteReminderTarget(null)}
+        onConfirm={() => {
+          void handleConfirmDeleteReminder();
+        }}
+      />
+
+      <SortMenuModal
         visible={isSortMenuVisible}
         title="Sort EMI schedules"
         options={EMI_SORT_OPTIONS}
@@ -846,6 +1224,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one,
     flexShrink: 0,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    paddingBottom: Spacing.one,
   },
   section: { gap: Spacing.two },
   groupCard: {

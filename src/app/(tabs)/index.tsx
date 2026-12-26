@@ -40,6 +40,10 @@ import {
   type MoneySource,
 } from '@/database/repositories/money-sources';
 import { createReminderPreferencesRepository } from '@/database/repositories/reminder-preferences';
+import {
+  createReminderRepository,
+  type PersonalReminder,
+} from '@/database/repositories/reminders';
 import { createSourceVisibilityRepository } from '@/database/repositories/source-visibility';
 import {
   createTransactionRepository,
@@ -82,6 +86,7 @@ export default function HomeScreen() {
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const reminderRepository = useMemo(() => createReminderRepository(client), [client]);
   const budgetRepository = useMemo(() => createBudgetPreferencesRepository(client), [client]);
 
   const [sources, setSources] = useState<MoneySource[]>([]);
@@ -91,6 +96,7 @@ export default function HomeScreen() {
   const [monthTransactions, setMonthTransactions] = useState<Transaction[]>([]);
   const [timelineTransactions, setTimelineTransactions] = useState<Transaction[]>([]);
   const [activeSchedules, setActiveSchedules] = useState<EmiSchedule[]>([]);
+  const [openReminders, setOpenReminders] = useState<PersonalReminder[]>([]);
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
   const [monthlyBudgetMinor, setMonthlyBudgetMinor] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -135,6 +141,7 @@ export default function HomeScreen() {
         transactionRepository.listAllEmiPayments(),
         preferencesRepository.get(),
         budgetRepository.getMonthlyLimitMinor(),
+        reminderRepository.list({ status: 'open' }),
       ])
         .then(
           ([
@@ -148,6 +155,7 @@ export default function HomeScreen() {
             payments,
             prefs,
             budgetLimit,
+            reminderList,
           ]) => {
             if (isCancelled?.()) return;
             const hiddenSet = new Set(hiddenIds);
@@ -164,6 +172,7 @@ export default function HomeScreen() {
             setActiveSchedules(schedules);
             setEmiPayments(payments);
             setMonthlyBudgetMinor(budgetLimit);
+            setOpenReminders(reminderList);
             setLoadError(null);
             void syncAllRemindersFromData({
               schedules,
@@ -191,6 +200,7 @@ export default function HomeScreen() {
       transactionRepository,
       emiRepository,
       preferencesRepository,
+      reminderRepository,
       budgetRepository,
       redactReminderAmounts,
       homeSnapshotTimeline,
@@ -261,6 +271,11 @@ export default function HomeScreen() {
         limit: 4,
       }),
     [activeSchedules, paidKeys, today],
+  );
+
+  const upcomingReminders = useMemo(
+    () => openReminders.filter((item) => item.dueDate <= horizonEndDate).slice(0, 3),
+    [openReminders, horizonEndDate],
   );
 
   const primaryCurrency =
@@ -420,6 +435,7 @@ export default function HomeScreen() {
 
                   <HomeUpcomingEmisSection
                     preview={upcomingPreview}
+                    reminders={upcomingReminders}
                     sourceNameById={sourceNameById}
                     horizonEndDate={horizonEndDate}
                   />

@@ -13,6 +13,9 @@ import {
   type BackupMoneySource,
   type BackupMoneySourceType,
   type BackupReconciliation,
+  type BackupReminder,
+  type BackupReminderDirection,
+  type BackupReminderStatus,
   type BackupSummary,
   type BackupTransaction,
   type BackupTransactionDirection,
@@ -88,6 +91,22 @@ type RawAppSettingRow = {
   updated_at: string;
 };
 
+type RawReminderRow = {
+  id: string;
+  title: string;
+  direction: BackupReminderDirection;
+  amount_minor: number | null;
+  currency_code: string;
+  due_date: string;
+  notes: string | null;
+  notify_enabled: number;
+  status: BackupReminderStatus;
+  settled_at: string | null;
+  settled_transaction_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 /**
  * Reads and validates full local database snapshots for backup export.
  */
@@ -114,6 +133,7 @@ export function createBackupRepository(client: DatabaseClient) {
           emiScheduleRows,
           emiPaymentRows,
           appSettingRows,
+          reminderRows,
         ] = await Promise.all([
           session.getAllAsync<RawSourceRow>(
             `SELECT id, name, type, opening_balance_minor, currency_code, is_archived, created_at, updated_at
@@ -148,6 +168,14 @@ export function createBackupRepository(client: DatabaseClient) {
              FROM app_settings
              ORDER BY key ASC`,
           ),
+          schemaVersion >= 12
+            ? session.getAllAsync<RawReminderRow>(
+                `SELECT id, title, direction, amount_minor, currency_code, due_date, notes,
+                        notify_enabled, status, settled_at, settled_transaction_id, created_at, updated_at
+                 FROM reminders
+                 ORDER BY created_at ASC, id ASC`,
+              )
+            : Promise.resolve([] as RawReminderRow[]),
         ]);
 
         const moneySources: BackupMoneySource[] = sourceRows.map((row) => ({
@@ -218,6 +246,22 @@ export function createBackupRepository(client: DatabaseClient) {
           updatedAt: row.updated_at,
         }));
 
+        const reminders: BackupReminder[] = reminderRows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          direction: row.direction,
+          amountMinor: row.amount_minor ?? null,
+          currencyCode: row.currency_code,
+          dueDate: row.due_date,
+          notes: row.notes ?? null,
+          notifyEnabled: row.notify_enabled === 1,
+          status: row.status,
+          settledAt: row.settled_at ?? null,
+          settledTransactionId: row.settled_transaction_id ?? null,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }));
+
         return createBackupDocument({
           schemaVersion,
           exportedAt: options?.exportedAt,
@@ -228,6 +272,7 @@ export function createBackupRepository(client: DatabaseClient) {
             emiSchedules,
             emiPayments,
             appSettings,
+            reminders,
           },
         });
       });
@@ -263,6 +308,9 @@ export function createBackupRepository(client: DatabaseClient) {
         }
 
         // Delete children before parents to satisfy RESTRICT foreign keys.
+        if (liveVersion >= 12) {
+          await session.runAsync('DELETE FROM reminders');
+        }
         await session.runAsync('DELETE FROM emi_payments');
         await session.runAsync('DELETE FROM emi_schedules');
         await session.runAsync('DELETE FROM reconciliations');
@@ -370,6 +418,30 @@ export function createBackupRepository(client: DatabaseClient) {
             setting.value,
             setting.updatedAt,
           );
+        }
+
+        if (liveVersion >= 12) {
+          for (const reminder of doc.data.reminders ?? []) {
+            await session.runAsync(
+              `INSERT INTO reminders
+                 (id, title, direction, amount_minor, currency_code, due_date, notes,
+                  notify_enabled, status, settled_at, settled_transaction_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              reminder.id,
+              reminder.title,
+              reminder.direction,
+              reminder.amountMinor,
+              reminder.currencyCode,
+              reminder.dueDate,
+              reminder.notes,
+              reminder.notifyEnabled ? 1 : 0,
+              reminder.status,
+              reminder.settledAt,
+              reminder.settledTransactionId,
+              reminder.createdAt,
+              reminder.updatedAt,
+            );
+          }
         }
 
         return summarizeBackupDocument(doc);
