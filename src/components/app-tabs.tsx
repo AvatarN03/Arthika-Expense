@@ -1,6 +1,6 @@
 import { router, Tabs, usePathname } from 'expo-router';
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { Animated, Easing, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,8 +8,12 @@ import { AppHeader } from '@/components/app-header';
 import { AddExpenseForm } from '@/components/expenses/add-expense-form';
 import { ThemedText } from '@/components/themed-text';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
-import { Radii, Spacing } from '@/constants/theme';
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
+import { Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
+import { useDatabase } from '@/database/database-provider';
+import { createMoneySourceRepository } from '@/database/repositories/money-sources';
+import { createSourceVisibilityRepository } from '@/database/repositories/source-visibility';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -229,9 +233,39 @@ function ArthikaTabBar({
 export default function AppTabs() {
   const theme = useTheme();
   const pathname = usePathname();
+  const client = useDatabase();
+  const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const sourceVisibilityRepository = useMemo(
+    () => createSourceVisibilityRepository(client),
+    [client],
+  );
   const [isAddExpenseVisible, setAddExpenseVisible] = useState(false);
+  const hasAutoOpenedRef = useRef(false);
   const reducedMotion = useReducedMotion();
   const { notifyDataChanged } = useAppPreferences();
+
+  useEffect(() => {
+    if (hasAutoOpenedRef.current) return;
+    hasAutoOpenedRef.current = true;
+    let active = true;
+    Promise.all([
+      sourceRepository.list(),
+      sourceVisibilityRepository.listHiddenIds(),
+    ])
+      .then(([rawList, hiddenIds]) => {
+        if (!active) return;
+        const hiddenSet = new Set(hiddenIds);
+        if (rawList.some((item) => !hiddenSet.has(item.id))) {
+          setAddExpenseVisible(true);
+        }
+      })
+      .catch(() => {
+        // Leave the user on Home if checking sources fails at startup.
+      });
+    return () => {
+      active = false;
+    };
+  }, [sourceRepository, sourceVisibilityRepository]);
 
   const currentTabIndex = PRIMARY_TABS.findIndex((tab) => tab.href === pathname);
   const isPrimaryTab = currentTabIndex !== -1;
@@ -291,49 +325,18 @@ export default function AppTabs() {
         </View>
       </GestureDetector>
 
-      <Modal
+      <BottomDrawerSheet
         visible={isAddExpenseVisible}
-        transparent
-        statusBarTranslucent
-        animationType={reducedMotion ? 'none' : 'slide'}
-        onRequestClose={handleCloseAddExpense}>
+        title="Add expense"
+        heightPct="64%"
+        onClose={handleCloseAddExpense}>
         {isAddExpenseVisible && (
-          <View style={[styles.sheetBackdrop, { backgroundColor: theme.scrim }]}>
-            <Pressable
-              style={styles.sheetScrim}
-              onPress={handleCloseAddExpense}
-              accessibilityRole="button"
-              accessibilityLabel="Close Add Expense sheet"
-            />
-            <View
-              style={[
-                styles.sheetContainer,
-                { backgroundColor: theme.background },
-              ]}>
-              <View
-                style={[
-                  styles.sheetHeader,
-                  { borderBottomColor: theme.border },
-                ]}>
-                <ThemedText type="heading">Add expense</ThemedText>
-                <Pressable
-                  onPress={handleCloseAddExpense}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close Add Expense sheet"
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.sheetCloseBtn, pressed && styles.pressed]}>
-                  <AppIcon name="close" size={18} colorKey="textSecondary" />
-                </Pressable>
-              </View>
-
-              <AddExpenseForm
-                onClose={handleCloseAddExpense}
-                onSaved={notifyDataChanged}
-              />
-            </View>
-          </View>
+          <AddExpenseForm
+            onClose={handleCloseAddExpense}
+            onSaved={notifyDataChanged}
+          />
         )}
-      </Modal>
+      </BottomDrawerSheet>
     </View>
   );
 }
@@ -400,35 +403,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.78,
-  },
-  sheetBackdrop: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  sheetScrim: {
-    flex: 1,
-  },
-  sheetContainer: {
-    height: '64%',
-    width: '100%',
-    borderTopLeftRadius: Radii.large,
-    borderTopRightRadius: Radii.large,
-    overflow: 'hidden',
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  sheetCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

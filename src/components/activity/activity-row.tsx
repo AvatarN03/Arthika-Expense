@@ -20,13 +20,14 @@ type ActivityRowProps = {
   showTransferDirectionSign: boolean;
   isFirst: boolean;
   isLast: boolean;
+  selectionMode?: boolean;
+  selected?: boolean;
+  selectionDisabled?: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
 };
 
 function rowTitle(item: Transaction): string {
-  if (item.isVoided) {
-    return `${item.description ?? TRANSACTION_TYPE_LABELS[item.type]} · Voided`;
-  }
   if (item.type === 'adjustment') {
     const desc = item.description ?? '';
     if (desc === 'Reconciliation adjustment' || desc === '') {
@@ -75,7 +76,11 @@ export function ActivityRow({
   showTransferDirectionSign,
   isFirst,
   isLast,
+  selectionMode = false,
+  selected = false,
+  selectionDisabled = false,
   onPress,
+  onLongPress,
 }: ActivityRowProps) {
   const theme = useTheme();
   const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
@@ -90,11 +95,23 @@ export function ActivityRow({
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={260}
+      disabled={selectionMode && selectionDisabled}
       accessibilityRole="button"
+      accessibilityState={
+        selectionMode
+          ? { selected, disabled: selectionDisabled }
+          : undefined
+      }
       style={({ pressed }) => [
         styles.row,
         {
-          backgroundColor: pressed ? theme.backgroundElement : theme.surface,
+          backgroundColor: selected
+            ? theme.backgroundSelected
+            : pressed
+              ? theme.backgroundElement
+              : theme.surface,
           borderColor: theme.border,
           borderTopWidth: isFirst ? 1 : 0,
           borderBottomWidth: isLast ? 1 : StyleSheet.hairlineWidth,
@@ -102,35 +119,56 @@ export function ActivityRow({
           borderTopRightRadius: isFirst ? Radii.medium : 0,
           borderBottomLeftRadius: isLast ? Radii.medium : 0,
           borderBottomRightRadius: isLast ? Radii.medium : 0,
+          opacity: selectionMode && selectionDisabled ? 0.45 : 1,
         },
       ]}>
       <View style={styles.rowLeft}>
-        <IconBadge name={item.type} size={36} colorKey={getTransactionAccentColor(item)} />
-        <View style={styles.rowDetails}>
-          <View style={styles.rowTitleLine}>
-            <ThemedText type="smallBold" numberOfLines={1} style={styles.rowTitleText}>
-              {rowTitle(item)}
-            </ThemedText>
-            {item.isVoided && <StatusBadge label="Voided" tone="destructive" />}
+        {selectionMode ? (
+          <View
+            style={[
+              styles.checkbox,
+              {
+                borderColor: selected ? theme.primary : theme.border,
+                backgroundColor: selected ? theme.primary : theme.surface,
+              },
+            ]}>
+            {selected && (
+              <ThemedText
+                type="label"
+                themeColor="primaryForeground"
+                style={styles.checkmark}>
+                ✓
+              </ThemedText>
+            )}
           </View>
+        ) : (
+          <IconBadge name={item.type} size={36} colorKey={getTransactionAccentColor(item)} />
+        )}
+        <View style={styles.rowDetails}>
+          <ThemedText type="smallBold" numberOfLines={1}>
+            {rowTitle(item)}
+          </ThemedText>
           <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
             {rowSubtitle(item, transferMeta, sourceName)}
           </ThemedText>
         </View>
       </View>
-      <ThemedText
-        type="smallBold"
-        themeColor={amountColor}
-        style={styles.tabularAmount}
-        accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-        {isCollapsedTransfer
-          ? formatAmount(item.amountMinor, currencyCode)
-          : formatSignedAmount(
-              item.amountMinor,
-              currencyCode,
-              item.direction === 'debit' ? '−' : '+',
-            )}
-      </ThemedText>
+      <View style={styles.amountCol}>
+        <ThemedText
+          type="smallBold"
+          themeColor={amountColor}
+          style={styles.tabularAmount}
+          accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+          {isCollapsedTransfer
+            ? formatAmount(item.amountMinor, currencyCode)
+            : formatSignedAmount(
+                item.amountMinor,
+                currencyCode,
+                item.direction === 'debit' ? '−' : '+',
+              )}
+        </ThemedText>
+        {item.isVoided && <StatusBadge label="Voided" tone="destructive" compact />}
+      </View>
     </Pressable>
   );
 }
@@ -154,14 +192,23 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  rowDetails: { flex: 1, minWidth: 0, gap: 2 },
-  rowTitleLine: {
-    flexDirection: 'row',
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: Radii.pill,
+    borderWidth: 1.5,
     alignItems: 'center',
-    gap: Spacing.two,
+    justifyContent: 'center',
+    marginHorizontal: 6,
   },
-  rowTitleText: {
-    flexShrink: 1,
+  checkmark: {
+    fontSize: 13,
+    lineHeight: 15,
+  },
+  rowDetails: { flex: 1, minWidth: 0, gap: 2 },
+  amountCol: {
+    alignItems: 'flex-end',
+    gap: 3,
   },
   tabularAmount: { fontVariant: ['tabular-nums'] },
 });

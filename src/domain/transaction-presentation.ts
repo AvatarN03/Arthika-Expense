@@ -58,9 +58,6 @@ export function getTransactionTitle(
   },
   options?: { transferDirectionLabels?: boolean },
 ): string {
-  if (tx.isVoided) {
-    return `${tx.description ?? tx.category ?? tx.type} · Voided`;
-  }
   if (tx.description) return tx.description;
   if (tx.type === 'expense') return tx.category ?? 'Expense';
   if (tx.type === 'income') return tx.category ?? 'Income';

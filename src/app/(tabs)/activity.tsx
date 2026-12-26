@@ -1,9 +1,10 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   SectionList,
   StyleSheet,
@@ -25,8 +26,11 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon } from '@/components/ui/app-icon';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
+import { SortMenuModal, type SortMenuOption } from '@/components/ui/sort-menu-modal';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
+import { useToast } from '@/components/ui/toast';
 import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { useDatabase } from '@/database/database-provider';
@@ -62,9 +66,21 @@ const TYPE_FILTER_OPTIONS: readonly { value: 'all' | TransactionType; label: str
   { value: 'adjustment', label: 'Adjustment' },
 ];
 
+function canVoidTransaction(tx: Transaction): boolean {
+  if (tx.isVoided) return false;
+  if (tx.type === 'adjustment') {
+    const desc = tx.description ?? '';
+    if (desc.startsWith('Voided: ') || desc.startsWith('Reversal: ')) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export default function ActivityScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ category?: string }>();
+  const { showToast } = useToast();
+  const params = useLocalSearchParams<{ category?: string; source?: string }>();
   const { defaultCurrency, dataRevision, notifyDataChanged } = useAppPreferences();
   const client = useDatabase();
   const categoryRepository = useMemo(
@@ -86,24 +102,37 @@ export default function ActivityScreen() {
     ...DEFAULT_EXPENSE_CATEGORIES,
   ]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const loadedCountRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const queryGenerationRef = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [selectedType, setSelectedType] = useState<'all' | TransactionType>('all');
   const [isTypeMenuVisible, setTypeMenuVisible] = useState(false);
   const [dateFilter, setDateFilter] = useState<ActivityDateFilter>(ALL_TIME_FILTER);
   const [isDateFilterVisible, setDateFilterVisible] = useState(false);
+  const [isSourceMenuVisible, setSourceMenuVisible] = useState(false);
   const routeCategory =
     typeof params.category === 'string' && params.category.trim()
       ? params.category.trim()
       : null;
+  const routeSourceId =
+    typeof params.source === 'string' && params.source.trim()
+      ? params.source.trim()
+      : null;
   const [lastRouteCategory, setLastRouteCategory] = useState<string | null>(routeCategory);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(routeCategory);
+  const [lastRouteSourceId, setLastRouteSourceId] = useState<string | null>(routeSourceId);
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(routeSourceId);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmBatchVoidOpen, setConfirmBatchVoidOpen] = useState(false);
+  const [isBatchVoiding, setIsBatchVoiding] = useState(false);
 
   if (routeCategory !== lastRouteCategory) {
     setLastRouteCategory(routeCategory);
@@ -112,17 +141,58 @@ export default function ActivityScreen() {
     }
   }
 
+  if (routeSourceId !== lastRouteSourceId) {
+    setLastRouteSourceId(routeSourceId);
+    if (routeSourceId !== null) {
+      setSelectedSourceId(routeSourceId);
+    }
+  }
+
   const dateBounds = useMemo(
     () => resolveDateFilterBounds(dateFilter),
     [dateFilter],
   );
 
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+    const handle = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+    }, 180);
+    return () => clearTimeout(handle);
+  }, [searchQuery]);
+
+  function handleSearchChange(text: string) {
+    setSearchQuery(text);
+    if (!text.trim()) {
+      setDebouncedQuery('');
+    }
+  }
+
+  const activeCategory = useMemo(() => {
+    if (!selectedCategory) return null;
+    const match = categories.find(
+      (cat) => cat.toLowerCase() === selectedCategory.toLowerCase(),
+    );
+    return match ?? null;
+  }, [categories, selectedCategory]);
+
+  const queryCategory = activeCategory ?? undefined;
+  const queryText = debouncedQuery || undefined;
+
   const loadActivityData = useCallback(
     (isCancelled?: () => boolean) => {
+      const generation = queryGenerationRef.current + 1;
+      queryGenerationRef.current = generation;
+      loadingMoreRef.current = false;
+      setIsLoadingMore(false);
       return Promise.all([
         transactionRepository.listByDateRange({
           ...dateBounds,
           type: selectedType === 'all' ? undefined : selectedType,
+          sourceId: selectedSourceId ?? undefined,
+          category: queryCategory,
+          query: queryText,
           limit: PAGE_SIZE,
           offset: 0,
         }),
@@ -130,7 +200,7 @@ export default function ActivityScreen() {
         categoryRepository.listAll(),
       ])
         .then(([list, sourceList, loadedCategories]) => {
-          if (isCancelled?.()) return;
+          if (isCancelled?.() || queryGenerationRef.current !== generation) return;
           setTransactions(list);
           loadedCountRef.current = list.length;
           setHasMore(list.length === PAGE_SIZE);
@@ -139,16 +209,27 @@ export default function ActivityScreen() {
           setLoadError(null);
         })
         .catch((cause: unknown) => {
-          if (isCancelled?.()) return;
+          if (isCancelled?.() || queryGenerationRef.current !== generation) return;
           setLoadError(
             cause instanceof Error ? cause.message : 'Unable to load activity.',
           );
         })
         .finally(() => {
-          if (!isCancelled?.()) setIsLoading(false);
+          if (!isCancelled?.() && queryGenerationRef.current === generation) {
+            setIsLoading(false);
+          }
         });
     },
-    [transactionRepository, sourceRepository, categoryRepository, selectedType, dateBounds],
+    [
+      transactionRepository,
+      sourceRepository,
+      categoryRepository,
+      selectedType,
+      selectedSourceId,
+      dateBounds,
+      queryCategory,
+      queryText,
+    ],
   );
 
   useFocusAndRevisionReload(loadActivityData, dataRevision);
@@ -157,15 +238,20 @@ export default function ActivityScreen() {
     if (isLoading || loadingMoreRef.current || !hasMore) return;
     loadingMoreRef.current = true;
     setIsLoadingMore(true);
+    const generation = queryGenerationRef.current;
     const offset = loadedCountRef.current;
     transactionRepository
       .listByDateRange({
         ...dateBounds,
         type: selectedType === 'all' ? undefined : selectedType,
+        sourceId: selectedSourceId ?? undefined,
+        category: queryCategory,
+        query: queryText,
         limit: PAGE_SIZE,
         offset,
       })
       .then((nextPage) => {
+        if (queryGenerationRef.current !== generation) return;
         loadedCountRef.current = offset + nextPage.length;
         setHasMore(nextPage.length === PAGE_SIZE);
         setTransactions((prev) => {
@@ -184,15 +270,24 @@ export default function ActivityScreen() {
         // Keep current loaded rows visible if pagination fails transiently.
       })
       .finally(() => {
-        loadingMoreRef.current = false;
-        setIsLoadingMore(false);
+        if (queryGenerationRef.current === generation) {
+          loadingMoreRef.current = false;
+          setIsLoadingMore(false);
+        }
       });
-  }, [hasMore, isLoading, selectedType, dateBounds, transactionRepository]);
+  }, [hasMore, isLoading, selectedType, selectedSourceId, dateBounds, queryCategory, queryText, transactionRepository]);
 
   function refresh() {
     setIsLoading(true);
     setLoadError(null);
     void loadActivityData();
+  }
+
+  function handlePullRefresh() {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setLoadError(null);
+    void loadActivityData().finally(() => setIsRefreshing(false));
   }
 
   const currencyById = useMemo(
@@ -203,6 +298,21 @@ export default function ActivityScreen() {
     () => new Map(sources.map((source) => [source.id, source.name])),
     [sources],
   );
+
+  const sourceFilterOptions = useMemo<SortMenuOption<string>[]>(
+    () => [
+      { value: '__all__', label: 'All sources' },
+      ...sources.map((source) => ({
+        value: source.id,
+        label: source.isArchived ? `${source.name} (Archived)` : source.name,
+      })),
+    ],
+    [sources],
+  );
+
+  const selectedSourceLabel = selectedSourceId
+    ? (sourceNameById.get(selectedSourceId) ?? 'Source')
+    : 'All sources';
 
   const transferPairs = useMemo(() => {
     const byId = new Map<
@@ -226,14 +336,6 @@ export default function ActivityScreen() {
     return byId;
   }, [transactions]);
 
-  const activeCategory = useMemo(() => {
-    if (!selectedCategory) return null;
-    const match = categories.find(
-      (cat) => cat.toLowerCase() === selectedCategory.toLowerCase(),
-    );
-    return match ?? null;
-  }, [categories, selectedCategory]);
-
   const categoryOptions = useMemo(
     () => [
       { key: '__all__', value: null as string | null, label: 'All' },
@@ -248,11 +350,12 @@ export default function ActivityScreen() {
         filterActivityTransactions(transactions, {
           query: searchQuery,
           type: selectedType,
+          sourceId: selectedSourceId,
           category: activeCategory,
           sourceNameById,
         }),
       ),
-    [transactions, searchQuery, selectedType, activeCategory, sourceNameById],
+    [transactions, searchQuery, selectedType, selectedSourceId, activeCategory, sourceNameById],
   );
 
   const sections = useMemo<ActivityDateSection[]>(
@@ -260,15 +363,86 @@ export default function ActivityScreen() {
     [visible],
   );
 
+  const voidableVisibleIds = useMemo(
+    () => visible.filter(canVoidTransaction).map((tx) => tx.id),
+    [visible],
+  );
+  const selectionMode = selectedIds.size > 0;
+  const activeSelectedIds = useMemo(() => {
+    if (selectedIds.size === 0) return [] as string[];
+    const allowed = new Set(voidableVisibleIds);
+    return Array.from(selectedIds).filter((id) => allowed.has(id));
+  }, [selectedIds, voidableVisibleIds]);
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+  }
+
+  function toggleSelection(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  function selectAllVoidable() {
+    if (activeSelectedIds.length === voidableVisibleIds.length) {
+      clearSelection();
+    } else {
+      setSelectedIds(new Set(voidableVisibleIds));
+    }
+  }
+
+  async function handleConfirmBatchVoid() {
+    if (activeSelectedIds.length === 0 || isBatchVoiding) return;
+    setIsBatchVoiding(true);
+    let voidedCount = 0;
+    let failedCount = 0;
+    try {
+      for (const id of activeSelectedIds) {
+        try {
+          await transactionRepository.voidTransaction(id, 'Voided in batch');
+          voidedCount += 1;
+        } catch {
+          failedCount += 1;
+        }
+      }
+      setConfirmBatchVoidOpen(false);
+      clearSelection();
+      if (voidedCount > 0) {
+        showToast(
+          failedCount > 0
+            ? `${voidedCount} voided, ${failedCount} failed.`
+            : `${voidedCount} ${voidedCount === 1 ? 'entry' : 'entries'} voided and reversed.`,
+          failedCount > 0 ? 'info' : 'positive',
+        );
+        notifyDataChanged();
+        refresh();
+      } else if (failedCount > 0) {
+        showToast('Unable to void selected entries.', 'destructive');
+      }
+    } finally {
+      setIsBatchVoiding(false);
+    }
+  }
+
   const hasAnyFilter =
     selectedType !== 'all' ||
+    selectedSourceId !== null ||
     activeCategory !== null ||
     dateFilter.preset !== 'all' ||
     searchQuery.trim().length > 0;
 
   function resetFilters() {
     setSearchQuery('');
+    setDebouncedQuery('');
     setSelectedType('all');
+    setSelectedSourceId(null);
     setSelectedCategory(null);
     setDateFilter(ALL_TIME_FILTER);
   }
@@ -305,43 +479,137 @@ export default function ActivityScreen() {
       <SafeAreaView edges={['left', 'right']} style={styles.screen}>
         <View style={styles.topBar}>
           <View style={styles.headerRow}>
-            <ThemedText type="title">Activity</ThemedText>
-            <View style={styles.headerMeta}>
-              {hasAnyFilter && (
-                <Pressable
-                  onPress={resetFilters}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear all filters"
-                  hitSlop={6}
-                  style={({ pressed }) => [pressed && styles.pressed]}>
-                  <ThemedText type="label" themeColor="primary">
-                    Reset
+            {selectionMode ? (
+              <>
+                <View style={styles.selectionLeft}>
+                  <Pressable
+                    onPress={clearSelection}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel selection"
+                    hitSlop={6}
+                    style={({ pressed }) => [styles.selectionIconBtn, pressed && styles.pressed]}>
+                    <AppIcon name="close" size={18} colorKey="text" />
+                  </Pressable>
+                  <ThemedText type="heading">
+                    {`${activeSelectedIds.length} selected`}
                   </ThemedText>
-                </Pressable>
-              )}
-              <Pressable
-                onPress={() => setDateFilterVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel={`Filter by date, currently ${formatDateFilterLabel(dateFilter)}`}
-                hitSlop={4}
-                style={({ pressed }) => [
-                  styles.dateFilterPill,
-                  {
-                    backgroundColor:
-                      dateFilter.preset !== 'all'
-                        ? theme.backgroundSelected
-                        : theme.surface,
-                    borderColor: theme.primary,
-                  },
-                  pressed && styles.pressed,
-                ]}>
-                <AppIcon name="calendar" size={13} colorKey="primary" />
-                <ThemedText type="label" themeColor="primary" numberOfLines={1}>
-                  {formatDateFilterLabel(dateFilter)}
-                </ThemedText>
-                <AppIcon name="chevron-down" size={12} colorKey="primary" />
-              </Pressable>
-            </View>
+                </View>
+                <View style={styles.headerMeta}>
+                  {voidableVisibleIds.length > 0 && (
+                    <Pressable
+                      onPress={selectAllVoidable}
+                      accessibilityRole="button"
+                      hitSlop={6}
+                      style={({ pressed }) => [pressed && styles.pressed]}>
+                      <ThemedText type="label" themeColor="primary">
+                        {activeSelectedIds.length === voidableVisibleIds.length
+                          ? 'None'
+                          : 'All'}
+                      </ThemedText>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => setConfirmBatchVoidOpen(true)}
+                    disabled={activeSelectedIds.length === 0 || isBatchVoiding}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Void ${activeSelectedIds.length} selected entries`}
+                    style={({ pressed }) => [
+                      styles.batchVoidPill,
+                      {
+                        backgroundColor: theme.destructive,
+                        opacity:
+                          activeSelectedIds.length === 0 || isBatchVoiding ? 0.5 : 1,
+                      },
+                      pressed && styles.pressed,
+                    ]}>
+                    <ThemedText type="label" themeColor="destructiveForeground">
+                      {isBatchVoiding
+                        ? 'Voiding…'
+                        : `Void (${activeSelectedIds.length})`}
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <>
+                <ThemedText type="title">Activity</ThemedText>
+                <View style={styles.headerMeta}>
+                  {hasAnyFilter && (
+                    <Pressable
+                      onPress={resetFilters}
+                      accessibilityRole="button"
+                      accessibilityLabel="Clear all filters"
+                      hitSlop={6}
+                      style={({ pressed }) => [pressed && styles.pressed]}>
+                      <ThemedText type="label" themeColor="primary">
+                        Reset
+                      </ThemedText>
+                    </Pressable>
+                  )}
+                  {sources.length > 0 && (
+                    <Pressable
+                      onPress={() => setSourceMenuVisible(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Filter by source, currently ${selectedSourceLabel}`}
+                      hitSlop={4}
+                      style={({ pressed }) => [
+                        styles.sourceFilterPill,
+                        {
+                          backgroundColor: selectedSourceId
+                            ? theme.backgroundSelected
+                            : theme.surface,
+                          borderColor: selectedSourceId ? theme.primary : theme.border,
+                        },
+                        pressed && styles.pressed,
+                      ]}>
+                      <AppIcon
+                        name="bank"
+                        size={12}
+                        colorKey={selectedSourceId ? 'primary' : 'textSecondary'}
+                      />
+                      <ThemedText
+                        type="label"
+                        themeColor={selectedSourceId ? 'primary' : 'textSecondary'}
+                        numberOfLines={1}
+                        style={styles.pillLabel}>
+                        {selectedSourceId ? selectedSourceLabel : 'Source'}
+                      </ThemedText>
+                      <AppIcon
+                        name="chevron-down"
+                        size={11}
+                        colorKey={selectedSourceId ? 'primary' : 'textSecondary'}
+                      />
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => setDateFilterVisible(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Filter by date, currently ${formatDateFilterLabel(dateFilter)}`}
+                    hitSlop={4}
+                    style={({ pressed }) => [
+                      styles.dateFilterPill,
+                      {
+                        backgroundColor:
+                          dateFilter.preset !== 'all'
+                            ? theme.backgroundSelected
+                            : theme.surface,
+                        borderColor: theme.primary,
+                      },
+                      pressed && styles.pressed,
+                    ]}>
+                    <AppIcon name="calendar" size={13} colorKey="primary" />
+                    <ThemedText
+                      type="label"
+                      themeColor="primary"
+                      numberOfLines={1}
+                      style={styles.pillLabel}>
+                      {formatDateFilterLabel(dateFilter)}
+                    </ThemedText>
+                    <AppIcon name="chevron-down" size={12} colorKey="primary" />
+                  </Pressable>
+                </View>
+              </>
+            )}
           </View>
 
           <View style={styles.searchRow}>
@@ -360,7 +628,7 @@ export default function ActivityScreen() {
               />
               <TextInput
                 value={searchQuery}
-                onChangeText={setSearchQuery}
+                onChangeText={handleSearchChange}
                 onFocus={() => setSearchFocused(true)}
                 onBlur={() => setSearchFocused(false)}
                 placeholder="Search notes, category, source..."
@@ -372,7 +640,7 @@ export default function ActivityScreen() {
               />
               {searchQuery.length > 0 && (
                 <Pressable
-                  onPress={() => setSearchQuery('')}
+                  onPress={() => handleSearchChange('')}
                   accessibilityRole="button"
                   accessibilityLabel="Clear search"
                   hitSlop={8}
@@ -466,6 +734,15 @@ export default function ActivityScreen() {
           windowSize={7}
           onEndReached={loadMore}
           onEndReachedThreshold={0.4}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handlePullRefresh}
+              tintColor={theme.primary}
+              colors={[theme.primary]}
+              progressBackgroundColor={theme.surface}
+            />
+          }
           ListEmptyComponent={listEmptyElement}
           ListFooterComponent={
             isLoadingMore ? (
@@ -517,6 +794,8 @@ export default function ActivityScreen() {
             const transferMeta = pair
               ? `${sourceNameById.get(pair.from) ?? pair.from} → ${sourceNameById.get(pair.to) ?? pair.to}`
               : null;
+            const voidable = canVoidTransaction(item);
+            const isSelected = selectionMode && selectedIds.has(item.id);
             return (
               <ActivityRow
                 item={item}
@@ -526,7 +805,21 @@ export default function ActivityScreen() {
                 showTransferDirectionSign={false}
                 isFirst={index === 0}
                 isLast={index === section.data.length - 1}
-                onPress={() => setDetailId(item.id)}
+                selectionMode={selectionMode}
+                selected={isSelected}
+                selectionDisabled={!voidable}
+                onPress={() => {
+                  if (selectionMode) {
+                    if (voidable) toggleSelection(item.id);
+                    return;
+                  }
+                  setDetailId(item.id);
+                }}
+                onLongPress={
+                  voidable
+                    ? () => toggleSelection(item.id)
+                    : undefined
+                }
               />
             );
           }}
@@ -537,10 +830,35 @@ export default function ActivityScreen() {
         key={detailId ?? 'none'}
         transactionId={detailId}
         onClose={() => setDetailId(null)}
+        onUpdated={() => {
+          notifyDataChanged();
+          refresh();
+        }}
         onVoided={() => {
           notifyDataChanged();
           refresh();
         }}
+      />
+
+      <ConfirmDialog
+        visible={confirmBatchVoidOpen}
+        title={`Void ${activeSelectedIds.length} ${activeSelectedIds.length === 1 ? 'entry' : 'entries'}?`}
+        message={`This will void ${activeSelectedIds.length} selected ${activeSelectedIds.length === 1 ? 'entry' : 'entries'} and create reversing entries to restore your balances. History stays preserved.`}
+        confirmLabel={isBatchVoiding ? 'Voiding…' : 'Void all'}
+        busy={isBatchVoiding}
+        onCancel={() => setConfirmBatchVoidOpen(false)}
+        onConfirm={() => {
+          void handleConfirmBatchVoid();
+        }}
+      />
+
+      <SortMenuModal
+        visible={isSourceMenuVisible}
+        title="Filter by money source"
+        options={sourceFilterOptions}
+        selectedValue={selectedSourceId ?? '__all__'}
+        onSelect={(value) => setSelectedSourceId(value === '__all__' ? null : value)}
+        onClose={() => setSourceMenuVisible(false)}
       />
 
       <DateRangeFilterModal
@@ -638,7 +956,41 @@ const styles = StyleSheet.create({
   headerMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    flexShrink: 1,
+    gap: Spacing.one + 2,
+  },
+  sourceFilterPill: {
+    minHeight: 34,
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.two + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: 124,
+  },
+  pillLabel: {
+    flexShrink: 1,
+  },
+  selectionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one + 2,
+  },
+  selectionIconBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchVoidPill: {
+    minHeight: 34,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.three,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   dateFilterPill: {
     minHeight: 34,

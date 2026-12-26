@@ -251,9 +251,13 @@ export function HomeRecentActivitySection({
                     activity.direction === 'debit' ? '−' : '+',
                   )}
                 </ThemedText>
-                <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
-                  {getTransactionTypeTag(activity)}
-                </ThemedText>
+                {activity.isVoided ? (
+                  <StatusBadge label="Voided" tone="destructive" compact />
+                ) : (
+                  <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                    {getTransactionTypeTag(activity)}
+                  </ThemedText>
+                )}
               </View>
             </Pressable>
           );

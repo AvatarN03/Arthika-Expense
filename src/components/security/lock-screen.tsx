@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PinPad } from '@/components/security/pin-pad';
@@ -26,6 +26,9 @@ export function LockScreen({
   onUnlockWithBiometrics,
 }: LockScreenProps) {
   const scheme = useResolvedColorScheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompact = windowHeight < 600;
+  const isVeryCompact = windowHeight < 460;
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -75,8 +78,27 @@ export function LockScreen({
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
-        <View style={styles.content}>
-          <View style={styles.brand}>
+        <ScrollView
+          style={styles.screen}
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: isVeryCompact ? Spacing.two : isCompact ? Spacing.three : Spacing.six,
+              paddingBottom: isVeryCompact ? Spacing.two + 4 : isCompact ? Spacing.three : Spacing.five,
+              gap: isVeryCompact ? Spacing.one + 2 : isCompact ? Spacing.two : 0,
+            },
+          ]}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          keyboardShouldPersistTaps="handled">
+          <View
+            style={[
+              styles.brand,
+              {
+                paddingTop: isVeryCompact ? Spacing.one : isCompact ? Spacing.two : Spacing.four,
+                gap: isVeryCompact ? Spacing.one : Spacing.two,
+              },
+            ]}>
             <Image
               source={
                 scheme === 'dark'
@@ -84,7 +106,13 @@ export function LockScreen({
                   : require('@/assets/images/arthika-logo-horizontal-color.png')
               }
               contentFit="contain"
-              style={styles.logo}
+              style={
+                isVeryCompact
+                  ? styles.logoVeryCompact
+                  : isCompact
+                    ? styles.logoCompact
+                    : styles.logo
+              }
               accessibilityLabel="ARTHIKA"
             />
             <ThemedText type="small" themeColor="textSecondary" style={styles.prompt}>
@@ -133,7 +161,7 @@ export function LockScreen({
               biometricDisabled={isBiometricPending || isVerifying}
             />
           </View>
-        </View>
+        </ScrollView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -142,22 +170,26 @@ export function LockScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
-    flex: 1,
+    flexGrow: 1,
     width: '100%',
     paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.six,
-    paddingBottom: Spacing.five,
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   brand: {
     alignItems: 'center',
-    gap: Spacing.two,
-    paddingTop: Spacing.four,
   },
   logo: {
     width: 204,
     height: 52,
+  },
+  logoCompact: {
+    width: 164,
+    height: 42,
+  },
+  logoVeryCompact: {
+    width: 132,
+    height: 34,
   },
   prompt: {
     textAlign: 'center',

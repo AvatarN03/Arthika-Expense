@@ -47,3 +47,6 @@ example
 
 # tests
 tests/
+
+# local task tracking (do not commit)
+/tasks.md

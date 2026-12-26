@@ -52,7 +52,7 @@ export function SelectDropdown({
           styles.selectTrigger,
           {
             backgroundColor: theme.surface,
-            borderColor: valueLabel ? theme.primary : theme.border,
+            borderColor: open ? theme.primary : theme.border,
           },
           pressed && styles.pressed,
           (disabled || options.length === 0) && styles.disabled,

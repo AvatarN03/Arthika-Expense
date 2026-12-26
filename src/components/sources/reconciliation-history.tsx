@@ -301,6 +301,9 @@ export function ReconciliationHistory({
         key={detailId ?? 'none'}
         transactionId={detailId}
         onClose={() => setDetailId(null)}
+        onUpdated={() => {
+          setReloadTick((t) => t + 1);
+        }}
         onVoided={() => {
           setDetailId(null);
           setReloadTick((t) => t + 1);

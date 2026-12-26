@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -66,10 +67,12 @@ import {
   localMonthBounds,
 } from '@/domain/spending-summary';
 import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
+import { useTheme } from '@/hooks/use-theme';
 import { formatYyyyMmDdShort, localTodayYyyyMmDd } from '@/lib/date';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
 export default function HomeScreen() {
+  const theme = useTheme();
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const sourceVisibilityRepository = useMemo(
@@ -91,6 +94,7 @@ export default function HomeScreen() {
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
   const [monthlyBudgetMinor, setMonthlyBudgetMinor] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isUpdatePickerVisible, setUpdatePickerVisible] = useState(false);
   const [pickerInitialSourceId, setPickerInitialSourceId] = useState<string | null>(null);
@@ -199,6 +203,13 @@ export default function HomeScreen() {
     setIsLoading(true);
     setLoadError(null);
     void loadHomeData();
+  }
+
+  function handlePullRefresh() {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setLoadError(null);
+    void loadHomeData().finally(() => setIsRefreshing(false));
   }
 
   const activeBalances = useMemo(
@@ -341,7 +352,16 @@ export default function HomeScreen() {
         <ScrollView
           style={styles.screen}
           contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handlePullRefresh}
+              tintColor={theme.primary}
+              colors={[theme.primary]}
+              progressBackgroundColor={theme.surface}
+            />
+          }>
           {isLoading && sources.length === 0 && recent.length === 0 ? (
             <LoadingCard message="Loading overview…" />
           ) : loadError ? (
@@ -445,6 +465,10 @@ export default function HomeScreen() {
         key={detailId ?? 'none'}
         transactionId={detailId}
         onClose={() => setDetailId(null)}
+        onUpdated={() => {
+          notifyDataChanged();
+          refresh();
+        }}
         onVoided={() => {
           notifyDataChanged();
           refresh();

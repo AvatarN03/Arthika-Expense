@@ -8,7 +8,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ExpenseDatePickerModal } from '@/components/expenses/expense-date-picker-modal';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -306,7 +305,7 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
         : formatYyyyMmDdCompact(dateInput);
 
   return (
-    <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         style={styles.keyboardView}>
@@ -507,7 +506,7 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
         }}
         onClose={() => setDatePickerVisible(false)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddEmiForm } from '@/components/emis/add-emi-form';
@@ -18,6 +18,7 @@ import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SectionHeader } from '@/components/ui/section-header';
+import { SortMenuModal, type SortMenuOption } from '@/components/ui/sort-menu-modal';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
 import { useToast } from '@/components/ui/toast';
 import { Radii, Spacing } from '@/constants/theme';
@@ -70,6 +71,22 @@ import {
 import { notificationService } from '@/services/notifications';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
+type EmiSortOrder = 'default' | 'name-asc' | 'amount-desc' | 'start-date';
+
+const EMI_SORT_OPTIONS: readonly SortMenuOption<EmiSortOrder>[] = [
+  { value: 'default', label: 'Default order' },
+  { value: 'name-asc', label: 'Name (A → Z)' },
+  { value: 'amount-desc', label: 'Amount (high → low)' },
+  { value: 'start-date', label: 'Start date' },
+];
+
+const EMI_SORT_LABELS: Record<EmiSortOrder, string> = {
+  default: 'Sort',
+  'name-asc': 'A → Z',
+  'amount-desc': 'Amount',
+  'start-date': 'Date',
+};
+
 export default function EmisScreen() {
   const theme = useTheme();
   const { showToast } = useToast();
@@ -94,6 +111,7 @@ export default function EmisScreen() {
     DEFAULT_REMINDER_PREFERENCES,
   );
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isAddVisible, setAddVisible] = useState(false);
@@ -114,6 +132,8 @@ export default function EmisScreen() {
     useState<EmiSchedule | null>(null);
   const [isResuming, setIsResuming] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
+  const [scheduleSort, setScheduleSort] = useState<EmiSortOrder>('default');
+  const [isSortMenuVisible, setSortMenuVisible] = useState(false);
   const [showPast, setShowPast] = useState(false);
 
   const loadEmisData = useCallback(
@@ -169,6 +189,13 @@ export default function EmisScreen() {
     return loadEmisData();
   }
 
+  function handlePullRefresh() {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setLoadError(null);
+    void loadEmisData().finally(() => setIsRefreshing(false));
+  }
+
   const sourceNameById = useMemo(
     () => new Map(sources.map((s) => [s.id, s.name])),
     [sources],
@@ -210,7 +237,7 @@ export default function EmisScreen() {
           const row: EmiOccurrenceRow = { schedule, occurrence: occ, status };
           if (status === 'paid' || status === 'skipped') {
             past.push(row);
-          } else if (schedule.status !== 'completed') {
+          } else if (schedule.status === 'active') {
             active.push(row);
           }
         }
@@ -248,10 +275,17 @@ export default function EmisScreen() {
       };
     }, [schedules, paidKeys, sources, ledgerEntries]);
 
-  const visibleSchedules = useMemo(
-    () => schedules.filter((s) => showCompleted || s.status !== 'completed'),
-    [schedules, showCompleted],
-  );
+  const visibleSchedules = useMemo(() => {
+    const base = schedules.filter((s) => showCompleted || s.status !== 'completed');
+    if (scheduleSort === 'default') return base;
+    const copy = [...base];
+    copy.sort((a, b) => {
+      if (scheduleSort === 'name-asc') return a.name.localeCompare(b.name);
+      if (scheduleSort === 'amount-desc') return b.amountMinor - a.amountMinor;
+      return a.startDate.localeCompare(b.startDate);
+    });
+    return copy;
+  }, [schedules, showCompleted, scheduleSort]);
 
   const completedCount = useMemo(
     () => schedules.filter((s) => s.status === 'completed').length,
@@ -417,7 +451,16 @@ export default function EmisScreen() {
         <ScrollView
           style={styles.screen}
           contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handlePullRefresh}
+              tintColor={theme.primary}
+              colors={[theme.primary]}
+              progressBackgroundColor={theme.surface}
+            />
+          }>
           <View style={styles.headerRow}>
             <View style={styles.headerText}>
               <ThemedText type="title">EMIs</ThemedText>
@@ -516,26 +559,50 @@ export default function EmisScreen() {
                 <SectionHeader
                   title="Schedules"
                   accessory={
-                    completedCount > 0 ? (
-                      <Pressable
-                        onPress={() => setShowCompleted((v) => !v)}
-                        accessibilityRole="button"
-                        hitSlop={6}
-                        style={({ pressed }) => [
-                          styles.inlineAction,
-                          pressed && styles.pressed,
-                        ]}>
-                        <ThemedText type="label" themeColor="primary">
-                          {showCompleted
-                            ? 'Hide completed'
-                            : `Show completed (${completedCount})`}
+                    <View style={styles.sectionAccessory}>
+                      {visibleSchedules.length > 1 && (
+                        <Pressable
+                          onPress={() => setSortMenuVisible(true)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Sort EMI schedules, currently ${EMI_SORT_LABELS[scheduleSort]}`}
+                          hitSlop={6}
+                          style={({ pressed }) => [
+                            styles.sortTrigger,
+                            pressed && styles.pressed,
+                          ]}>
+                          <AppIcon
+                            name="filter"
+                            size={12}
+                            colorKey={scheduleSort !== 'default' ? 'primary' : 'textSecondary'}
+                          />
+                          <ThemedText
+                            type="label"
+                            themeColor={scheduleSort !== 'default' ? 'primary' : 'textSecondary'}>
+                            {EMI_SORT_LABELS[scheduleSort]}
+                          </ThemedText>
+                        </Pressable>
+                      )}
+                      {completedCount > 0 ? (
+                        <Pressable
+                          onPress={() => setShowCompleted((v) => !v)}
+                          accessibilityRole="button"
+                          hitSlop={6}
+                          style={({ pressed }) => [
+                            styles.inlineAction,
+                            pressed && styles.pressed,
+                          ]}>
+                          <ThemedText type="label" themeColor="primary">
+                            {showCompleted
+                              ? 'Hide completed'
+                              : `Show completed (${completedCount})`}
+                          </ThemedText>
+                        </Pressable>
+                      ) : visibleSchedules.length <= 1 ? (
+                        <ThemedText type="label" themeColor="textSecondary">
+                          {visibleSchedules.length}
                         </ThemedText>
-                      </Pressable>
-                    ) : (
-                      <ThemedText type="label" themeColor="textSecondary">
-                        {visibleSchedules.length}
-                      </ThemedText>
-                    )
+                      ) : null}
+                    </View>
                   }
                 />
                 {visibleSchedules.length === 0 ? (
@@ -705,6 +772,15 @@ export default function EmisScreen() {
         }}
       />
 
+      <SortMenuModal
+        visible={isSortMenuVisible}
+        title="Sort EMI schedules"
+        options={EMI_SORT_OPTIONS}
+        selectedValue={scheduleSort}
+        onSelect={setScheduleSort}
+        onClose={() => setSortMenuVisible(false)}
+      />
+
       {isAddVisible && (
         <AddEmiForm
           sources={sources}
@@ -785,6 +861,17 @@ const styles = StyleSheet.create({
   inlineAction: {
     minHeight: 28,
     justifyContent: 'center',
+  },
+  sectionAccessory: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two + 2,
+  },
+  sortTrigger: {
+    minHeight: 28,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   pastToggleRow: {
     flexDirection: 'row',

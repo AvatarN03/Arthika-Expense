@@ -10,22 +10,26 @@ const screenMeta = {
   home: {
     index: 'SCREEN 01',
     title: 'Home',
-    description: 'See your tracked balance, cash flow snapshot, upcoming commitments, and recent activity in one calm view.',
+    description:
+      'See your tracked balance, 30-day safe-to-spend figure, cash flow snapshot, and recent activity in one calm view.',
   },
   sources: {
     index: 'SCREEN 02',
     title: 'Sources',
-    description: 'Keep bank accounts, everyday cash, and wallets separated so each rupee has a clear place.',
+    description:
+      'Keep bank accounts, cards, everyday cash (with denomination counting), and wallets separated so nothing is buried in one total.',
   },
   activity: {
     index: 'SCREEN 03',
     title: 'Activity',
-    description: 'Log expenses and transfers against the right source with clean filters to find anything quickly.',
+    description:
+      'Search expenses, income, transfers, and adjustments with date-range filters and a void-and-reverse audit trail.',
   },
   emis: {
     index: 'SCREEN 04',
     title: 'EMIs',
-    description: 'Track upcoming EMI commitments over the next 30 days and see what remains available after them.',
+    description:
+      'Track upcoming EMI instalments over 30 and 90 days, mark them paid against a source, and catch potential shortfalls early.',
   },
 };
 
@@ -44,34 +48,34 @@ const scenarios = {
     delta: 'Cash −₹180',
     title: 'Coffee on the way.',
     description:
-      'You spend ₹180 from everyday cash. Your cash balance goes down, and the expense has a place in your history.',
+      'You spend ₹180 from everyday cash. Your cash balance updates immediately, and the entry stays in your history with its payment method and note.',
     label: 'Everyday cash',
     value: '₹3,200 → ₹3,020',
-    footnote: 'Spending is recorded once, against the right source.',
+    footnote: 'Mistakes are reversed, not erased—so the history stays intact.',
   },
   transfer: {
     icon: 'transfer',
     delta: 'Total unchanged',
     title: 'Same money. A different pocket.',
     description:
-      'You withdraw ₹2,000 from your bank account. Your bank balance goes down and your cash goes up. Your total stays the same.',
+      'You withdraw ₹2,000 from your bank account. Your bank balance goes down and your cash goes up, while your total tracked balance stays unchanged.',
     label: 'Total tracked balance',
-    value: '₹45,700 → ₹45,700',
-    footnote: 'Moving your own money is a transfer, not an expense.',
+    value: '₹49,700 → ₹49,700',
+    footnote: 'Moving your own money is recorded as a transfer, never as spending.',
   },
   commitment: {
     icon: 'commitment',
     delta: '₹4,000 reserved',
     title: 'Keep a little room for later.',
     description:
-      'A ₹4,000 laptop EMI is due in the next 30 days. See it as an upcoming commitment; record an expense when payment is made.',
-    label: 'Available after this commitment · next 30 days',
-    value: '₹41,700',
-    footnote: 'Illustration: ₹45,700 tracked balance minus this ₹4,000 commitment.',
+      'A ₹4,000 laptop EMI is due within the next 30 days. ARTHIKA reserves it in your Safe to spend view and logs the expense only when you mark it paid.',
+    label: 'Safe to spend · next 30 days',
+    value: '₹45,700',
+    footnote: '₹49,700 tracked balance minus this ₹4,000 commitment.',
   },
 };
 
-const EASE = 'cubic-bezier(.22,1,.36,1)';
+const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const canAnimate = () => !reduceMotion.matches;
 
@@ -102,9 +106,9 @@ function animateSubtlePulse(elements, { stagger = 0, blur = false } = {}) {
       element,
       [
         {
-          opacity: 0.3,
-          transform: 'translateY(3px)',
-          ...(blur ? { filter: 'blur(3px)' } : {}),
+          opacity: 0.35,
+          transform: 'translateY(2px)',
+          ...(blur ? { filter: 'blur(2px)' } : {}),
         },
         {
           opacity: 1,
@@ -112,7 +116,7 @@ function animateSubtlePulse(elements, { stagger = 0, blur = false } = {}) {
           ...(blur ? { filter: 'blur(0px)' } : {}),
         },
       ],
-      { duration: 260, delay: index * stagger, fill: 'backwards' }
+      { duration: 240, delay: index * stagger, fill: 'backwards' }
     );
   });
 }
@@ -128,9 +132,9 @@ function runHeroCountUp() {
     const counter = { val: 0 };
     return gsap.to(counter, {
       val: target,
-      duration: 1.05,
-      delay: 0.28 + index * 0.06,
-      ease: 'power3.out',
+      duration: 0.95,
+      delay: 0.2 + index * 0.05,
+      ease: 'power4.out',
       onUpdate: () => formatAmountText(element, counter.val),
     });
   });
@@ -141,9 +145,9 @@ function animateScenarioChange() {
   const card = document.querySelector('.scenario-card');
   if (!card) return;
   const gsap = window.gsap;
-  const parts = [
+  const symbol = card.querySelector('.scenario-symbol');
+  const textParts = [
     card.querySelector('.scenario-delta'),
-    card.querySelector('.scenario-symbol'),
     card.querySelector('#scenario-title'),
     card.querySelector('#scenario-description'),
     card.querySelector('.scenario-detail'),
@@ -151,28 +155,30 @@ function animateScenarioChange() {
   ].filter(Boolean);
 
   if (gsap) {
-    gsap.killTweensOf(parts);
+    gsap.killTweensOf([symbol, ...textParts]);
+    if (symbol) {
+      gsap.fromTo(
+        symbol,
+        { opacity: 0, scale: 0.94 },
+        { opacity: 1, scale: 1, duration: 0.28, ease: 'power3.out' }
+      );
+    }
     gsap.fromTo(
-      card.querySelector('.scenario-symbol'),
-      { opacity: 0, scale: 0.82, rotate: -8 },
-      { opacity: 1, scale: 1, rotate: 0, duration: 0.38, ease: 'back.out(1.7)' }
-    );
-    gsap.fromTo(
-      parts.filter((el) => !el.classList.contains('scenario-symbol')),
-      { opacity: 0, y: 10 },
-      { opacity: 1, y: 0, duration: 0.36, stagger: 0.04, ease: 'power3.out' }
+      textParts,
+      { opacity: 0, y: 6 },
+      { opacity: 1, y: 0, duration: 0.3, stagger: 0.03, ease: 'power3.out' }
     );
     return;
   }
 
-  parts.forEach((part, index) => {
+  textParts.forEach((part, index) => {
     playMotion(
       part,
       [
-        { opacity: 0, transform: 'translateY(8px)' },
+        { opacity: 0, transform: 'translateY(6px)' },
         { opacity: 1, transform: 'none' },
       ],
-      { duration: 300, delay: index * 32, fill: 'backwards' }
+      { duration: 260, delay: index * 24, fill: 'backwards' }
     );
   });
 }
@@ -203,7 +209,7 @@ if (privacyButton) {
     heroCountTweens = [];
     const hidden = privacyButton.getAttribute('aria-pressed') !== 'true';
     privacyButton.setAttribute('aria-pressed', String(hidden));
-    privacyButton.setAttribute('aria-label', `${hidden ? 'Show' : 'Hide'} sample balances`);
+    privacyButton.setAttribute('aria-label', `${hidden ? 'Show' : 'Hide'} balances`);
     privacyButton.textContent = hidden ? 'Show balances' : 'Hide balances';
     const amounts = document.querySelectorAll('[data-amount]');
     for (const amount of amounts) {
@@ -213,13 +219,14 @@ if (privacyButton) {
         formatAmountText(amount, Number(amount.dataset.amount));
       }
     }
-    animateSubtlePulse(amounts, { stagger: 35, blur: true });
+    animateSubtlePulse(amounts, { stagger: 30, blur: true });
   });
 }
 
+const downloadLinks = document.querySelectorAll('[data-apk-download]');
 const downloadButton = document.getElementById('download-button');
 const downloadStatus = document.getElementById('download-status');
-if (downloadButton) {
+if (downloadLinks.length) {
   fetch('https://api.github.com/repos/AvatarN03/Arthika-Expense/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   })
@@ -230,16 +237,23 @@ if (downloadButton) {
         (asset) =>
           typeof asset?.name === 'string' &&
           asset.name.toLowerCase().endsWith('.apk') &&
-          typeof asset?.browser_download_url === 'string',
+          typeof asset?.browser_download_url === 'string'
       );
       if (!apk) return;
-      downloadButton.href = apk.browser_download_url;
+      for (const link of downloadLinks) {
+        link.href = apk.browser_download_url;
+      }
       const version = typeof release.tag_name === 'string' ? release.tag_name : 'Latest';
-      const arrow = downloadButton.querySelector('.release-arrow');
-      downloadButton.textContent = `Download APK (${version})`;
-      if (arrow) downloadButton.appendChild(arrow);
+      for (const versionEl of document.querySelectorAll('[data-release-version]')) {
+        versionEl.textContent = version;
+      }
+      if (downloadButton) {
+        const arrow = downloadButton.querySelector('.release-arrow');
+        downloadButton.textContent = `Download APK (${version})`;
+        if (arrow) downloadButton.appendChild(arrow);
+      }
       if (downloadStatus) {
-        downloadStatus.textContent = `${version} · Direct APK download · Updates preserve your local data.`;
+        downloadStatus.textContent = `${version} · Android 7+ · In-place updates keep your local data.`;
       }
     })
     .catch(() => {
@@ -261,12 +275,14 @@ if (commitmentDate < today) {
 }
 const commitmentDay = document.getElementById('commitment-day');
 const commitmentMonth = document.getElementById('commitment-month');
+const commitmentMonthLabel = commitmentDate
+  .toLocaleString('en-US', { month: 'short' })
+  .toUpperCase();
 if (commitmentDay && commitmentMonth) {
   commitmentDay.textContent = String(commitmentDate.getDate());
-  commitmentMonth.textContent = commitmentDate
-    .toLocaleString('en-US', { month: 'short' })
-    .toUpperCase();
+  commitmentMonth.textContent = commitmentMonthLabel;
 }
+const commitmentShortLabel = `${commitmentDate.getDate()} ${commitmentMonthLabel.charAt(0)}${commitmentMonthLabel.slice(1).toLowerCase()}`;
 
 // Compact mobile navigation: close on link choice, outside click, or Escape.
 const navMenu = document.querySelector('.nav-menu');
@@ -285,7 +301,7 @@ if (navMenu) {
   });
 }
 
-// Scroll progress line & elevated sticky header.
+// Scroll progress hairline & elevated sticky header.
 const updateScrollState = () => {
   const scrollTop = window.scrollY;
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
@@ -297,7 +313,7 @@ updateScrollState();
 window.addEventListener('scroll', updateScrollState, { passive: true });
 window.addEventListener('resize', updateScrollState, { passive: true });
 
-// Subtle pointer depth inside the hero preview card on hover-capable pointers.
+// Subtle tactile pointer depth inside the hero preview card on hover-capable pointers.
 const heroVisual = document.querySelector('.hero-visual');
 if (heroVisual && window.matchMedia('(hover: hover)').matches) {
   let frame = 0;
@@ -313,8 +329,8 @@ if (heroVisual && window.matchMedia('(hover: hover)').matches) {
     const rect = heroVisual.getBoundingClientRect();
     const nx = (event.clientX - rect.left) / rect.width - 0.5;
     const ny = (event.clientY - rect.top) / rect.height - 0.5;
-    targetX = nx * 10;
-    targetY = ny * 8;
+    targetX = nx * 7;
+    targetY = ny * 5;
     if (!frame) frame = requestAnimationFrame(commitDepth);
   });
   heroVisual.addEventListener('pointerleave', () => {
@@ -324,13 +340,13 @@ if (heroVisual && window.matchMedia('(hover: hover)').matches) {
   });
 }
 
-// Unified GSAP ScrollTrigger choreography for section entrances and the sticky app preview.
+// Grounded GSAP ScrollTrigger choreography for section entrances and the sticky app preview.
 const storyStepsData = [
   {
     key: 'home',
     callout: 'Safe to spend · ₹44,130',
     zoomOrigin: '50% 18%',
-    zoomScale: 1.06,
+    zoomScale: 1.035,
     ringTop: '8.2%',
     ringHeight: '20.5%',
   },
@@ -338,23 +354,23 @@ const storyStepsData = [
     key: 'sources',
     callout: '86% Bank · 8% Wallet · 6% Cash',
     zoomOrigin: '50% 27%',
-    zoomScale: 1.06,
+    zoomScale: 1.035,
     ringTop: '15.8%',
     ringHeight: '21.8%',
   },
   {
     key: 'activity',
-    callout: 'Instant filters · Daily timeline',
+    callout: 'Date filters · Void-and-reverse trail',
     zoomOrigin: '50% 34%',
-    zoomScale: 1.05,
+    zoomScale: 1.03,
     ringTop: '23%',
     ringHeight: '28%',
   },
   {
     key: 'emis',
-    callout: 'Laptop EMI · ₹4,000 due 28 Dec',
+    callout: `Laptop EMI · ₹4,000 due ${commitmentShortLabel}`,
     zoomOrigin: '50% 26%',
-    zoomScale: 1.06,
+    zoomScale: 1.035,
     ringTop: '20%',
     ringHeight: '12.2%',
   },
@@ -364,7 +380,6 @@ const storyShowcase = document.getElementById('story-showcase');
 const storySteps = Array.from(document.querySelectorAll('.story-step'));
 const storyShots = Array.from(document.querySelectorAll('.story-shot'));
 const storyDots = Array.from(document.querySelectorAll('.story-dot'));
-const storyPhone = document.querySelector('.story-phone');
 const storyZoomLayer = document.getElementById('story-zoom-layer');
 const storyFocusRing = document.getElementById('story-focus-ring');
 const storyRailFill = document.getElementById('story-rail-fill');
@@ -388,32 +403,47 @@ function setActiveStep(index, { instant = false } = {}) {
 
   if (storyCaptionTitle && meta) storyCaptionTitle.textContent = meta.title;
   if (storyCalloutText) storyCalloutText.textContent = config.callout;
+
   if (storyFocusRing) {
     storyFocusRing.style.top = config.ringTop;
     storyFocusRing.style.height = config.ringHeight;
-  }
-  if (storyZoomLayer) {
-    storyZoomLayer.style.transformOrigin = config.zoomOrigin;
+    storyFocusRing.style.opacity = '1';
   }
 
   const gsap = window.gsap;
-  if (!gsap || !canAnimate() || instant) return;
+  if (!gsap || !canAnimate() || instant) {
+    if (storyZoomLayer) {
+      storyZoomLayer.style.transformOrigin = config.zoomOrigin;
+      storyZoomLayer.style.transform = `scale(${config.zoomScale})`;
+    }
+    return;
+  }
 
   if (changed) {
     storyShots.forEach((shot, i) => {
       gsap.to(shot, {
         opacity: i === index ? 1 : 0,
-        duration: i === index ? 0.45 : 0.28,
+        duration: i === index ? 0.36 : 0.24,
         ease: 'power2.out',
         overwrite: 'auto',
       });
     });
 
+    if (storyZoomLayer) {
+      gsap.to(storyZoomLayer, {
+        scale: config.zoomScale,
+        transformOrigin: config.zoomOrigin,
+        duration: 0.55,
+        ease: 'power3.out',
+        overwrite: 'auto',
+      });
+    }
+
     if (storyCallout) {
       gsap.fromTo(
         storyCallout,
-        { opacity: 0.4, y: 6, scale: 0.96 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.4, ease: 'back.out(1.6)', overwrite: true }
+        { opacity: 0.55, y: 4 },
+        { opacity: 1, y: 0, duration: 0.32, ease: 'power3.out', overwrite: true }
       );
     }
 
@@ -422,8 +452,8 @@ function setActiveStep(index, { instant = false } = {}) {
     if (points?.length) {
       gsap.fromTo(
         points,
-        { opacity: 0.35, x: -10 },
-        { opacity: 1, x: 0, duration: 0.42, stagger: 0.06, ease: 'power3.out', overwrite: true }
+        { opacity: 0.45, y: 6 },
+        { opacity: 1, y: 0, duration: 0.36, stagger: 0.05, ease: 'power3.out', overwrite: true }
       );
     }
   }
@@ -454,12 +484,21 @@ function initScrollChoreography() {
     // 1. Hero rupee count-up
     runHeroCountUp();
 
-    // 2. Editorial section entrances
+    // 2. Editorial section entrances (quiet, grounded vertical settle)
     const revealGroups = [
-      { trigger: '.idea-section', targets: '.idea-margin, .idea-story > *', stagger: 0.08 },
-      { trigger: '.closer-section', targets: '.closer-copy > *, .scenario-card', stagger: 0.08 },
-      { trigger: '.showcase-section', targets: '.showcase-header > *', stagger: 0.08 },
-      { trigger: '.site-footer', targets: '.footer-intro, .release-note, .footer-meta, .footer-signature svg', stagger: 0.08 },
+      { trigger: '.idea-section', targets: '.idea-margin, .idea-story > *', stagger: 0.06 },
+      { trigger: '.closer-section', targets: '.closer-copy > *, .scenario-card', stagger: 0.06 },
+      { trigger: '.showcase-section', targets: '.showcase-header > *', stagger: 0.06 },
+      {
+        trigger: '.install-section',
+        targets: '.install-header > *, .install-steps li, .install-trust',
+        stagger: 0.05,
+      },
+      {
+        trigger: '.site-footer',
+        targets: '.footer-intro, .release-note, .footer-meta, .footer-signature svg',
+        stagger: 0.06,
+      },
     ];
 
     for (const group of revealGroups) {
@@ -468,20 +507,20 @@ function initScrollChoreography() {
       if (!triggerEl || !targets.length) continue;
       gsap.from(targets, {
         opacity: 0,
-        y: 22,
-        duration: 0.72,
+        y: 16,
+        duration: 0.62,
         stagger: group.stagger,
         ease: 'power3.out',
         clearProps: 'opacity,transform',
         scrollTrigger: {
           trigger: triggerEl,
-          start: 'top 82%',
+          start: 'top 84%',
           once: true,
         },
       });
     }
 
-    // 3. Sticky scrollytelling stage (desktop)
+    // 3. Sticky scrollytelling stage (desktop): steady device frame, crisp step transitions
     if (storyShowcase && storySteps.length && isDesktopStory) {
       if (storyRailFill) {
         gsap.fromTo(
@@ -492,66 +531,23 @@ function initScrollChoreography() {
             ease: 'none',
             scrollTrigger: {
               trigger: storyShowcase,
-              start: 'top 65%',
-              end: 'bottom 75%',
-              scrub: 0.35,
+              start: 'top 60%',
+              end: 'bottom 70%',
+              scrub: 0.3,
             },
           }
         );
       }
 
-      // Continuous master timeline scrubbed smoothly across all 4 steps (zero overlap).
-      if (storyPhone && storyZoomLayer && storyFocusRing) {
-        gsap.set(storyPhone, { scale: 0.93, rotateY: -5 });
-        const master = gsap.timeline({
-          scrollTrigger: {
-            trigger: storyShowcase,
-            start: 'top 70%',
-            end: 'bottom 55%',
-            scrub: 0.45,
-            onUpdate: (self) => {
-              const stepIdx = Math.min(
-                storyStepsData.length - 1,
-                Math.max(0, Math.floor(self.progress * storyStepsData.length))
-              );
-              if (stepIdx !== activeStepIndex) {
-                setActiveStep(stepIdx);
-              }
-            },
-          },
+      storySteps.forEach((step, index) => {
+        ScrollTrigger.create({
+          trigger: step,
+          start: 'top 56%',
+          end: 'bottom 44%',
+          onEnter: () => setActiveStep(index),
+          onEnterBack: () => setActiveStep(index),
         });
-
-        storyStepsData.forEach((config, index) => {
-          const t = index;
-          master
-            .set(storyZoomLayer, { transformOrigin: config.zoomOrigin }, t)
-            .set(storyFocusRing, { top: config.ringTop, height: config.ringHeight }, t)
-            .fromTo(
-              storyPhone,
-              { scale: 0.9, rotateY: -6 },
-              { scale: 1.06, rotateY: 0, duration: 0.25, ease: 'power2.out', immediateRender: false },
-              t
-            )
-            .fromTo(
-              storyZoomLayer,
-              { scale: 1 },
-              { scale: config.zoomScale, duration: 0.25, ease: 'power2.inOut', immediateRender: false },
-              t + 0.22
-            )
-            .fromTo(
-              storyFocusRing,
-              { opacity: 0, scale: 0.96 },
-              { opacity: 1, scale: 1, duration: 0.2, ease: 'power2.out', immediateRender: false },
-              t + 0.25
-            )
-            // Hold focus cleanly while reading the points
-            .to(storyZoomLayer, { scale: config.zoomScale, duration: 0.28 }, t + 0.47)
-            // Zoom back out & settle slightly smaller before next screen
-            .to(storyFocusRing, { opacity: 0, duration: 0.16, ease: 'power2.in' }, t + 0.75)
-            .to(storyZoomLayer, { scale: 1, duration: 0.22, ease: 'power2.inOut' }, t + 0.75)
-            .to(storyPhone, { scale: 0.91, rotateY: 5, duration: 0.22, ease: 'power2.in' }, t + 0.75);
-        });
-      }
+      });
     }
     return;
   }
@@ -603,7 +599,7 @@ function openLightboxForScreen(key) {
   lightboxIndex.textContent = meta.index;
   lightboxTitle.textContent = meta.title;
   lightboxDescription.textContent = meta.description;
-  lightboxNote.textContent = 'Captured from the app · Sample data';
+  lightboxNote.textContent = 'Captured from ARTHIKA';
   lightbox.showModal();
 }
 

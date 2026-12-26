@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddIncomeForm } from '@/components/expenses/add-income-form';
@@ -16,6 +16,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DonutChart } from '@/components/ui/donut-chart';
 import { EmptyState } from '@/components/ui/empty-state';
+import { SortMenuModal, type SortMenuOption } from '@/components/ui/sort-menu-modal';
 import { ErrorCard, LoadingCard } from '@/components/ui/state-cards';
 import { useToast } from '@/components/ui/toast';
 import { TransferForm } from '@/components/transfers/transfer-form';
@@ -43,6 +44,24 @@ import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 
+type SourceSortOrder = 'default' | 'balance-desc' | 'balance-asc' | 'name-asc' | 'type';
+
+const SOURCE_SORT_OPTIONS: readonly SortMenuOption<SourceSortOrder>[] = [
+  { value: 'default', label: 'Default order' },
+  { value: 'balance-desc', label: 'Balance (high → low)' },
+  { value: 'balance-asc', label: 'Balance (low → high)' },
+  { value: 'name-asc', label: 'Name (A → Z)' },
+  { value: 'type', label: 'Type' },
+];
+
+const SOURCE_SORT_LABELS: Record<SourceSortOrder, string> = {
+  default: 'Sort',
+  'balance-desc': 'High → Low',
+  'balance-asc': 'Low → High',
+  'name-asc': 'A → Z',
+  type: 'Type',
+};
+
 export default function SourcesScreen() {
   const theme = useTheme();
   const { showToast } = useToast();
@@ -64,9 +83,12 @@ export default function SourcesScreen() {
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [sortOrder, setSortOrder] = useState<SourceSortOrder>('default');
+  const [isSortMenuVisible, setSortMenuVisible] = useState(false);
   const [isAddVisible, setAddVisible] = useState(false);
   const [isIncomeVisible, setIncomeVisible] = useState(false);
   const [menuSourceId, setMenuSourceId] = useState<string | null>(null);
@@ -154,10 +176,29 @@ export default function SourcesScreen() {
     () => sources.find((source) => source.id === historyTargetId) ?? null,
     [sources, historyTargetId],
   );
-  const visibleRows = showArchived ? sources : activeSources;
+  const visibleRows = useMemo(() => {
+    const base = showArchived ? sources : activeSources;
+    if (sortOrder === 'default') return base;
+    const copy = [...base];
+    copy.sort((a, b) => {
+      if (sortOrder === 'name-asc') return a.name.localeCompare(b.name);
+      if (sortOrder === 'type') {
+        const typeDiff = a.type.localeCompare(b.type);
+        return typeDiff !== 0 ? typeDiff : a.name.localeCompare(b.name);
+      }
+      const balA = balanceById.get(a.id)?.balanceMinor ?? a.openingBalanceMinor;
+      const balB = balanceById.get(b.id)?.balanceMinor ?? b.openingBalanceMinor;
+      return sortOrder === 'balance-desc' ? balB - balA : balA - balB;
+    });
+    return copy;
+  }, [showArchived, sources, activeSources, sortOrder, balanceById]);
   const hasArchived = sources.some((source) => source.isArchived);
   const canTransfer = activeSources.length >= 2;
-  const chartCurrency = visibleOverviewSources[0]?.currencyCode ?? defaultCurrency;
+  const chartCurrency =
+    visibleOverviewSources.find((source) => source.currencyCode === defaultCurrency)
+      ?.currencyCode ??
+    visibleOverviewSources[0]?.currencyCode ??
+    defaultCurrency;
   const sourceMixChart = useMemo(
     () =>
       buildBreakdownSegments(
@@ -179,6 +220,13 @@ export default function SourcesScreen() {
     setLoadError(null);
     if (notify) notifyDataChanged();
     void loadSourcesData();
+  }
+
+  function handlePullRefresh() {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setLoadError(null);
+    void loadSourcesData().finally(() => setIsRefreshing(false));
   }
 
   async function handleToggleHide(source: MoneySource) {
@@ -257,7 +305,16 @@ export default function SourcesScreen() {
         <ScrollView
           style={styles.screen}
           contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handlePullRefresh}
+              tintColor={theme.primary}
+              colors={[theme.primary]}
+              progressBackgroundColor={theme.surface}
+            />
+          }>
           <View style={styles.headerRow}>
             <View style={styles.headerText}>
               <ThemedText type="title">Sources</ThemedText>
@@ -363,21 +420,44 @@ export default function SourcesScreen() {
                       </Pressable>
                     )}
                   </View>
-                  {hasArchived && (
-                    <Pressable
-                      onPress={() => setShowArchived((value) => !value)}
-                      accessibilityRole="button"
-                      style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
-                      <ThemedText type="label" themeColor="primary">
-                        {showArchived ? 'Hide archived' : 'Show archived'}
-                      </ThemedText>
-                      <AppIcon
-                        name={showArchived ? 'chevron-up' : 'chevron-down'}
-                        size={14}
-                        colorKey="primary"
-                      />
-                    </Pressable>
-                  )}
+                  <View style={styles.utilityTrailing}>
+                    {visibleRows.length > 1 && (
+                      <Pressable
+                        onPress={() => setSortMenuVisible(true)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Sort sources, currently ${SOURCE_SORT_LABELS[sortOrder]}`}
+                        style={({ pressed }) => [
+                          styles.toggle,
+                          pressed && styles.pressed,
+                        ]}>
+                        <AppIcon
+                          name="filter"
+                          size={13}
+                          colorKey={sortOrder !== 'default' ? 'primary' : 'textSecondary'}
+                        />
+                        <ThemedText
+                          type="label"
+                          themeColor={sortOrder !== 'default' ? 'primary' : 'textSecondary'}>
+                          {SOURCE_SORT_LABELS[sortOrder]}
+                        </ThemedText>
+                      </Pressable>
+                    )}
+                    {hasArchived && (
+                      <Pressable
+                        onPress={() => setShowArchived((value) => !value)}
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
+                        <ThemedText type="label" themeColor="primary">
+                          {showArchived ? 'Hide archived' : 'Show archived'}
+                        </ThemedText>
+                        <AppIcon
+                          name={showArchived ? 'chevron-up' : 'chevron-down'}
+                          size={14}
+                          colorKey="primary"
+                        />
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
               )}
 
@@ -437,6 +517,15 @@ export default function SourcesScreen() {
         }}
       />
 
+      <SortMenuModal
+        visible={isSortMenuVisible}
+        title="Sort sources"
+        options={SOURCE_SORT_OPTIONS}
+        selectedValue={sortOrder}
+        onSelect={setSortOrder}
+        onClose={() => setSortMenuVisible(false)}
+      />
+
       <ConfirmDialog
         visible={confirmArchiveTarget !== null}
         title="Archive money source?"
@@ -453,43 +542,38 @@ export default function SourcesScreen() {
         }}
       />
 
-      <Modal
-        visible={detailTarget !== null}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setDetailTargetId(null)}>
-        {detailTarget && (
-          <SourceDetailModal
-            source={detailTarget}
-            balanceMinor={
-              balanceById.get(detailTarget.id)?.balanceMinor ??
-              detailTarget.openingBalanceMinor
-            }
-            canTransfer={canTransfer}
-            onClose={() => setDetailTargetId(null)}
-            onEdit={() => {
-              const id = detailTarget.id;
-              setDetailTargetId(null);
-              setEditTargetId(id);
-            }}
-            onUpdateBalance={() => {
-              const id = detailTarget.id;
-              setDetailTargetId(null);
-              setUpdateTargetId(id);
-            }}
-            onTransfer={() => {
-              const id = detailTarget.id;
-              setDetailTargetId(null);
-              setTransferInitialFromId(id);
-            }}
-            onHistory={() => {
-              const id = detailTarget.id;
-              setDetailTargetId(null);
-              setHistoryTargetId(id);
-            }}
-          />
-        )}
-      </Modal>
+      {detailTarget && (
+        <SourceDetailModal
+          visible
+          source={detailTarget}
+          balanceMinor={
+            balanceById.get(detailTarget.id)?.balanceMinor ??
+            detailTarget.openingBalanceMinor
+          }
+          canTransfer={canTransfer}
+          onClose={() => setDetailTargetId(null)}
+          onEdit={() => {
+            const id = detailTarget.id;
+            setDetailTargetId(null);
+            setEditTargetId(id);
+          }}
+          onUpdateBalance={() => {
+            const id = detailTarget.id;
+            setDetailTargetId(null);
+            setUpdateTargetId(id);
+          }}
+          onTransfer={() => {
+            const id = detailTarget.id;
+            setDetailTargetId(null);
+            setTransferInitialFromId(id);
+          }}
+          onHistory={() => {
+            const id = detailTarget.id;
+            setDetailTargetId(null);
+            setHistoryTargetId(id);
+          }}
+        />
+      )}
 
       {isAddVisible && (
         <SourceEditorForm
@@ -642,6 +726,11 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   utilityActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  utilityTrailing: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,

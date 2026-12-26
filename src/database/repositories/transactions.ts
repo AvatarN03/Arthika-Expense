@@ -1,3 +1,4 @@
+import { UNCATEGORIZED_FILTER_KEY } from '../../domain/activity-filter';
 import { buildVoidCorrection } from '../../domain/correction';
 import { validateExpense } from '../../domain/expense';
 import { transferLedgerEffects, validateTransfer } from '../../domain/transfer';
@@ -56,6 +57,12 @@ export type CreateTransfer = BaseCreateTransaction & {
   description?: string | null;
 };
 
+export type UpdateTransactionMetadata = {
+  description?: string | null;
+  category?: string | null;
+  paymentMethod?: string | null;
+};
+
 /**
  * A recorded EMI instalment payment: which occurrence of which schedule was
  * paid, and the expense transaction that settled it. The expense row is created
@@ -90,6 +97,7 @@ export type ListTransactionsByRangeOptions = {
   type?: TransactionType;
   sourceId?: string;
   category?: string;
+  query?: string;
   includeVoided?: boolean;
   limit?: number;
   offset?: number;
@@ -163,6 +171,16 @@ function fromRow(row: TransactionRow): Transaction {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function isAutomaticReversal(transaction: Transaction): boolean {
+  if (transaction.type !== 'adjustment') return false;
+  const desc = transaction.description ?? '';
+  return desc.startsWith('Voided: ') || desc.startsWith('Reversal: ');
+}
+
+function escapeSqlLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
 }
 
 function normalizeOccurrenceNumber(value: number): number {
@@ -496,6 +514,79 @@ export function createTransactionRepository(client: DatabaseClient) {
     },
 
     /**
+     * Updates non-financial metadata on an active, non-reversal transaction.
+     * Financial fields (`amount_minor`, `source_id`, `type`, `direction`,
+     * `occurred_at`) remain immutable; use void-and-reverse to change them.
+     * For transfers, both paired legs are updated atomically.
+     */
+    async updateMetadata(
+      id: string,
+      input: UpdateTransactionMetadata,
+    ): Promise<Transaction> {
+      const normalizedId = normalizeRequiredText(id, 'Transaction ID');
+      return client.transaction(async (session) => {
+        const original = await find(session, normalizedId);
+        if (!original) {
+          throw new Error('The selected transaction is unavailable.');
+        }
+        if (original.isVoided) {
+          throw new Error('Voided transactions cannot be edited.');
+        }
+        if (isAutomaticReversal(original)) {
+          throw new Error('Reversal entries cannot be edited.');
+        }
+
+        const nextDescription =
+          input.description !== undefined
+            ? normalizeOptionalText(input.description, 'Description')
+            : original.description;
+        if (original.type === 'adjustment' && nextDescription === null) {
+          throw new Error('Adjustment note cannot be blank.');
+        }
+
+        const supportsCategoryAndMethod =
+          original.type === 'expense' || original.type === 'income';
+        const nextCategory = supportsCategoryAndMethod
+          ? input.category !== undefined
+            ? normalizeOptionalText(input.category, 'Category')
+            : original.category
+          : original.category;
+        const nextPaymentMethod = supportsCategoryAndMethod
+          ? input.paymentMethod !== undefined
+            ? normalizeOptionalText(input.paymentMethod, 'Payment method')
+            : original.paymentMethod
+          : original.paymentMethod;
+
+        const timestamp = new Date().toISOString();
+        if (original.type === 'transfer' && original.transferId) {
+          await session.runAsync(
+            `UPDATE transactions
+             SET description = ?, updated_at = ?
+             WHERE transfer_id = ? AND is_voided = 0`,
+            nextDescription,
+            timestamp,
+            original.transferId,
+          );
+        } else {
+          await session.runAsync(
+            `UPDATE transactions
+             SET description = ?, category = ?, payment_method = ?, updated_at = ?
+             WHERE id = ?`,
+            nextDescription,
+            nextCategory,
+            nextPaymentMethod,
+            timestamp,
+            normalizedId,
+          );
+        }
+
+        const updated = await find(session, normalizedId);
+        if (!updated) throw new Error('Unable to read the updated transaction.');
+        return updated;
+      });
+    },
+
+    /**
      * Voids a transaction and creates an equal-and-opposite reversing entry in
      * the same queued transaction. The original is marked voided (and excluded
      * from balance calculation) but retained for the audit trail.
@@ -625,8 +716,41 @@ export function createTransactionRepository(client: DatabaseClient) {
         parameters.push(options.type);
       }
       if (options.category !== undefined) {
-        conditions.push('category = ?');
-        parameters.push(normalizeRequiredText(options.category, 'Category'));
+        const normalizedCategory = normalizeRequiredText(options.category, 'Category');
+        if (normalizedCategory === UNCATEGORIZED_FILTER_KEY) {
+          conditions.push("type = 'expense' AND category IS NULL");
+        } else {
+          conditions.push('LOWER(category) = LOWER(?)');
+          parameters.push(normalizedCategory);
+        }
+      }
+      if (options.query !== undefined) {
+        const normalizedQuery = options.query.trim().toLowerCase();
+        if (normalizedQuery) {
+          const pattern = `%${escapeSqlLike(normalizedQuery)}%`;
+          conditions.push(
+            `(LOWER(COALESCE(description, '')) LIKE ? ESCAPE '\\'
+              OR LOWER(COALESCE(category, '')) LIKE ? ESCAPE '\\'
+              OR LOWER(COALESCE(payment_method, '')) LIKE ? ESCAPE '\\'
+              OR LOWER(type) LIKE ? ESCAPE '\\'
+              OR EXISTS (
+                SELECT 1 FROM money_sources ms
+                WHERE ms.id = transactions.source_id
+                  AND LOWER(ms.name) LIKE ? ESCAPE '\\'
+              )
+              OR printf('%.2f', amount_minor / 100.0) LIKE ? ESCAPE '\\'
+              OR CAST(amount_minor / 100.0 AS TEXT) LIKE ? ESCAPE '\\')`,
+          );
+          parameters.push(
+            pattern,
+            pattern,
+            pattern,
+            pattern,
+            pattern,
+            pattern,
+            pattern,
+          );
+        }
       }
       if (options.includeVoided === false) {
         conditions.push('is_voided = 0');

@@ -3,9 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0F3D2E" />
-    <meta name="description" content="Meet ARTHIKA, a personal money app in development. Explore the idea: clearer balances, everyday spending, and upcoming commitments." />
-    <title>ARTHIKA — A little clarity for your money.</title>
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F7FBF9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0A0E0C" />
+    <meta
+      name="description"
+      content="ARTHIKA is an offline-first personal money app for Android. Track bank accounts, cash, wallets, cards, and upcoming EMIs in one calm, private place."
+    />
+    <title>ARTHIKA — Offline Money Tracker</title>
     <link rel="icon" type="image/svg+xml" href="./assets/brand/symbol.svg" />
     <link rel="preload" href="./assets/fonts/manrope-variable.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="preload" href="./assets/fonts/instrument-serif-italic.ttf" as="font" type="font/ttf" crossorigin />
@@ -18,48 +22,127 @@
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
       <div class="header-inner wrap">
-        <a class="brand" href="#" aria-label="ARTHIKA home"><img src="./assets/brand/logo.svg" width="397" height="100" alt="ARTHIKA" /></a>
+        <a class="brand" href="#" aria-label="ARTHIKA home">
+          <picture>
+            <source srcset="./assets/brand/logo-reversed.svg" media="(prefers-color-scheme: dark)" />
+            <img src="./assets/brand/logo.svg" width="397" height="100" alt="ARTHIKA" />
+          </picture>
+        </a>
         <nav aria-label="Main navigation">
           <a class="nav-link" href="#the-idea">The idea</a>
-          <a class="nav-link" href="#a-closer-look">A closer look</a>
-          <a class="nav-link" href="#app-preview">Preview</a>
-          <a class="nav-cta" href="#download">Download APK</a>
+          <a class="nav-link" href="#a-closer-look">How it works</a>
+          <a class="nav-link" href="#app-preview">Screens</a>
+          <a class="nav-cta" data-apk-download href="https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.1.0/ARTHIKA-v1.1.0.apk" download>Download APK</a>
           <details class="nav-menu">
             <summary>Menu</summary>
             <div class="nav-menu-panel">
               <a href="#the-idea">The idea</a>
-              <a href="#a-closer-look">A closer look</a>
-              <a href="#app-preview">Preview</a>
-              <a href="#download">Download APK</a>
+              <a href="#a-closer-look">How it works</a>
+              <a href="#app-preview">Screens</a>
+              <a data-apk-download href="https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.1.0/ARTHIKA-v1.1.0.apk" download>Download APK</a>
             </div>
           </details>
         </nav>
       </div>
     </header>
+
     <main id="main">
       <section class="hero wrap" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow"><span class="small-line" aria-hidden="true"></span> A PERSONAL MONEY APP, IN THE MAKING</p>
+          <p class="eyebrow"><span class="small-line" aria-hidden="true"></span> OFFLINE-FIRST PERSONAL MONEY TRACKER</p>
           <h1 id="hero-title">Your money.<br />Less guesswork.<br /><em>More clarity.</em></h1>
-          <p class="hero-description">The bank account. The cash in your pocket. The payments coming up. ARTHIKA is being built to bring your everyday money into one clear picture.</p>
-          <div class="hero-actions"><a class="button button-dark" href="#download">Download APK<span class="button-arrow" aria-hidden="true">→</span></a><a class="text-link" href="#a-closer-look">Explore ARTHIKA</a></div>
-          <p class="quiet-note">Android APK · v1.1.0 · Offline-first &amp; free.</p>
+          <p class="hero-description">
+            Your bank accounts, the cash in your pocket, and the EMIs due in the next 30 days. ARTHIKA brings your everyday money into one clear, private ledger—with no bank logins or cloud accounts.
+          </p>
+          <div class="hero-actions">
+            <a class="button button-dark" data-apk-download href="https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.1.0/ARTHIKA-v1.1.0.apk" download>Download APK<span class="button-arrow" aria-hidden="true">↓</span></a>
+            <a class="text-link" href="#a-closer-look">See how it works</a>
+          </div>
+          <p class="quiet-note">Android APK · <span data-release-version>v1.1.0</span> · Free &amp; offline.</p>
         </div>
+
         <div class="hero-visual">
           <div class="visual-heading"><span>A CLEARER PICTURE</span><span>THE ARTHIKA WAY</span></div>
-          <div class="balance-preview" role="group" aria-label="Illustrative balance overview">
-            <div class="preview-top"><img class="preview-logo" src="./assets/brand/logo.svg" width="397" height="100" alt="ARTHIKA" /><span class="sample-label">SAMPLE DATA</span></div>
+          <div class="balance-preview" role="group" aria-label="Balance overview">
+            <div class="preview-top">
+              <picture>
+                <source srcset="./assets/brand/logo-reversed.svg" media="(prefers-color-scheme: dark)" />
+                <img class="preview-logo" src="./assets/brand/logo.svg" width="397" height="100" alt="ARTHIKA" />
+              </picture>
+            </div>
             <p class="preview-label">Total tracked balance</p>
-            <p class="big-balance" data-amount="45700">₹45,700<span>.00</span></p>
+            <p class="big-balance" data-amount="49700">₹49,700<span>.00</span></p>
             <div class="balance-divider"></div>
-            <div class="source-row"><span><i class="source-icon bank" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h18" /><path d="M6 18v-7" /><path d="M10 18v-7" /><path d="M14 18v-7" /><path d="M18 18v-7" /><path d="m12 2 9 5H3l9-5Z" /></svg></i>Bank account</span><strong data-amount="42500">₹42,500</strong></div>
-            <div class="source-row"><span><i class="source-icon cash" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6.5" width="19" height="11" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M6.5 10h.01" /><path d="M17.5 14h.01" /></svg></i>Everyday cash</span><strong data-amount="3200">₹3,200</strong></div>
-            <div class="preview-bottom"><span>Two sources. One picture.</span><button class="privacy-toggle" type="button" aria-pressed="false" aria-label="Hide sample balances">Hide balances</button></div>
+            <div class="source-row">
+              <span>
+                <i class="source-icon bank" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 22h18" />
+                    <path d="M6 18v-7" />
+                    <path d="M10 18v-7" />
+                    <path d="M14 18v-7" />
+                    <path d="M18 18v-7" />
+                    <path d="m12 2 9 5H3l9-5Z" />
+                  </svg>
+                </i>
+                Bank account
+              </span>
+              <strong data-amount="42500">₹42,500</strong>
+            </div>
+            <div class="source-row">
+              <span>
+                <i class="source-icon cash" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2.5" y="6.5" width="19" height="11" rx="2" />
+                    <circle cx="12" cy="12" r="2.5" />
+                    <path d="M6.5 10h.01" />
+                    <path d="M17.5 14h.01" />
+                  </svg>
+                </i>
+                Everyday cash
+              </span>
+              <strong data-amount="3200">₹3,200</strong>
+            </div>
+            <div class="source-row">
+              <span>
+                <i class="source-icon wallet" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H18a2 2 0 0 1 2 2v1" />
+                    <rect x="3" y="7" width="18" height="12" rx="2" />
+                    <path d="M16 13h2" />
+                  </svg>
+                </i>
+                Reserve wallet
+              </span>
+              <strong data-amount="4000">₹4,000</strong>
+            </div>
+            <div class="preview-bottom">
+              <span>Three sources. One balance.</span>
+              <button class="privacy-toggle" type="button" aria-pressed="false">Hide balances</button>
+            </div>
           </div>
-          <div class="commitment-preview"><span class="calendar-icon" aria-hidden="true"><span class="calendar-day" id="commitment-day">28</span><span class="calendar-month" id="commitment-month">NOV</span></span><div><span class="preview-label">A little heads-up</span><strong>Laptop EMI</strong><span>Upcoming commitment · Sample</span></div><strong data-amount="4000">₹4,000</strong></div>
-          <div class="visual-footer"><img class="visual-symbol" src="./assets/brand/symbol.svg" width="100" height="100" alt="" /><p>A place for every rupee.<br /><strong>A little less on your mind.</strong></p><span class="handwritten" aria-hidden="true">that's the idea.</span></div>
+
+          <div class="commitment-preview">
+            <span class="calendar-icon" aria-hidden="true">
+              <span class="calendar-day" id="commitment-day">28</span>
+              <span class="calendar-month" id="commitment-month">DEC</span>
+            </span>
+            <div>
+              <span class="preview-label">Upcoming commitment</span>
+              <strong>Laptop EMI</strong>
+              <span>Due within 30 days</span>
+            </div>
+            <strong data-amount="4000">₹4,000</strong>
+          </div>
+
+          <div class="visual-footer">
+            <img class="visual-symbol" src="./assets/brand/symbol.svg" width="100" height="100" alt="" />
+            <p>A place for every rupee.<br /><strong>A little less on your mind.</strong></p>
+            <span class="handwritten" aria-hidden="true">calm by design.</span>
+          </div>
         </div>
       </section>
+
       <section class="idea-section wrap" id="the-idea" aria-labelledby="idea-title">
         <div class="idea-margin">
           <p class="eyebrow">THE THOUGHT BEHIND IT</p>
@@ -68,15 +151,48 @@
         </div>
         <div class="idea-story">
           <h2 id="idea-title">A bank balance only<br />tells <em>part of the story.</em></h2>
-          <p class="story-lead">There's cash in your pocket. A wallet you sometimes forget about. An EMI due before the month ends.</p>
-          <p>ARTHIKA starts with a simple idea: bring those pieces together. Keep a record of what you spend, what you move, and what's coming up. So when you ask “where did it all go?”, you have somewhere to look.</p>
-          <div class="story-note"><span>MANUAL BY DESIGN</span><p>Your records. Your tracked balances.<br />No live bank connection implied.</p></div>
+          <p class="story-lead">There’s cash in your wallet, a card or reserve account you track separately, and an EMI due before the month ends.</p>
+          <p>ARTHIKA keeps those pieces together on your own device. Record what you spend, what you earn, what you move between pockets, and what’s committed next—in an auditable ledger that never leaves your phone.</p>
+          <div class="story-note">
+            <span>PRIVATE BY DESIGN</span>
+            <p>Stored on-device with PIN &amp; biometric app lock—not database encryption.<br />Backups are unencrypted JSON files you control; store them safely.</p>
+          </div>
         </div>
       </section>
+
       <section class="closer-section wrap" id="a-closer-look" aria-labelledby="closer-title">
-        <div class="closer-copy"><p class="eyebrow">A PAGE FROM EVERYDAY LIFE</p><h2 id="closer-title">The coffee. The cash.<br /><em>The end of the month.</em></h2><p>A few familiar moments, and how they could look in ARTHIKA. Choose one to see the idea in practice.</p><div class="scenario-controls" role="group" aria-label="Choose an example"><button type="button" data-scenario="expense" aria-pressed="true">An expense</button><button type="button" data-scenario="transfer" aria-pressed="false">A transfer</button><button type="button" data-scenario="commitment" aria-pressed="false">A commitment</button></div><p class="demo-note">Illustrative sample data. Nothing here is saved.</p></div>
-        <div class="scenario-card" aria-live="polite" aria-atomic="true"><div class="scenario-card-top"><span class="sample-label">ILLUSTRATIVE EXAMPLE</span><span class="scenario-delta" id="scenario-delta">Cash −₹180</span></div><div class="scenario-symbol" id="scenario-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8 12h8" /></svg></div><h3 id="scenario-title">Coffee on the way.</h3><p id="scenario-description">You spend ₹180 from everyday cash. Your cash balance goes down, and the expense has a place in your history.</p><div class="scenario-detail"><span id="scenario-detail-label">Everyday cash</span><strong id="scenario-detail-value">₹3,200 → ₹3,020</strong></div><p class="scenario-footnote" id="scenario-footnote">Spending is recorded once, against the right source.</p></div>
+        <div class="closer-copy">
+          <p class="eyebrow">A PAGE FROM EVERYDAY LIFE</p>
+          <h2 id="closer-title">The coffee. The cash.<br /><em>The end of the month.</em></h2>
+          <p>Three everyday moments, and how ARTHIKA records each one against the right source without distorting your totals.</p>
+          <div class="scenario-controls" role="group" aria-label="Choose an example">
+            <button type="button" data-scenario="expense" aria-pressed="true">An expense</button>
+            <button type="button" data-scenario="transfer" aria-pressed="false">A transfer</button>
+            <button type="button" data-scenario="commitment" aria-pressed="false">A commitment</button>
+          </div>
+        </div>
+
+        <div class="scenario-card" aria-live="polite" aria-atomic="true">
+          <div class="scenario-card-top">
+            <span class="sample-label">LEDGER EXAMPLE</span>
+            <span class="scenario-delta" id="scenario-delta">Cash −₹180</span>
+          </div>
+          <div class="scenario-symbol" id="scenario-symbol" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M8 12h8" />
+            </svg>
+          </div>
+          <h3 id="scenario-title">Coffee on the way.</h3>
+          <p id="scenario-description">You spend ₹180 from everyday cash. Your cash balance updates immediately, and the entry stays in your history with its payment method and note.</p>
+          <div class="scenario-detail">
+            <span id="scenario-detail-label">Everyday cash</span>
+            <strong id="scenario-detail-value">₹3,200 → ₹3,020</strong>
+          </div>
+          <p class="scenario-footnote" id="scenario-footnote">Mistakes are reversed, not erased—so the history stays intact.</p>
+        </div>
       </section>
+
       <section class="showcase-section wrap" id="app-preview" aria-labelledby="showcase-title">
         <div class="showcase-header">
           <div>
@@ -84,8 +200,8 @@
             <h2 id="showcase-title">Four calm screens.<br /><em>One quiet picture.</em></h2>
           </div>
           <div class="showcase-aside">
-            <p>Scroll through each screen below to watch the app step into focus—highlighting the details that keep your money clear.</p>
-            <span class="showcase-note">Captured from the app · Sample data</span>
+            <p>Scroll through each screen below to see how ARTHIKA keeps balances, sources, daily history, and upcoming EMIs clear.</p>
+            <span class="showcase-note">Captured from ARTHIKA</span>
           </div>
         </div>
 
@@ -96,12 +212,12 @@
                 <span class="story-num">01 / 04</span>
                 <span class="story-focus-tag">Focus · Balance &amp; safe to spend</span>
               </div>
-              <h3>Your whole picture,<br /><em>at a glance.</em></h3>
-              <p class="story-step-lead">Open ARTHIKA and immediately know what you have, what is committed, and what is genuinely free to spend.</p>
+              <h3>Your money,<br /><em>in one place.</em></h3>
+              <p class="story-step-lead">See what you hold, what is reserved for EMIs, and what is genuinely free to spend.</p>
               <ul class="story-points">
-                <li><strong>Total balance</strong> across every account, wallet, and cash pocket.</li>
-                <li><strong>Safe to spend (30d)</strong> automatically accounts for upcoming EMIs.</li>
-                <li><strong>Cash flow bars</strong> show recent income and spending at a glance.</li>
+                <li><strong>Total balance</strong> across every bank account, cash pocket, wallet, and card.</li>
+                <li><strong>Safe to spend (30d)</strong> automatically deducts upcoming unpaid EMIs.</li>
+                <li><strong>Privacy mode</strong> masks every rupee figure with a single tap in the header.</li>
               </ul>
               <img class="story-mobile-shot" src="./assets/screenshots/home.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA Home screen showing total balance, safe to spend, and cash flow chart" />
             </article>
@@ -112,11 +228,11 @@
                 <span class="story-focus-tag">Focus · Allocation by source</span>
               </div>
               <h3>Every rupee has<br /><em>its own pocket.</em></h3>
-              <p class="story-step-lead">Bank accounts, everyday cash, and reserve wallets live side by side—so nothing gets lost in a single number.</p>
+              <p class="story-step-lead">Bank accounts, cards, everyday cash, and wallets live side by side—so nothing gets lost in a single number.</p>
               <ul class="story-points">
-                <li><strong>Allocation chart</strong> breaks down Bank, Wallet, and Cash percentages.</li>
-                <li><strong>Manual balances</strong> stay accurate without needing live bank logins.</li>
-                <li><strong>One-tap transfer</strong> moves money between sources without counting as spending.</li>
+                <li><strong>Allocation breakdown</strong> shows how your money is split across source types.</li>
+                <li><strong>Cash denomination counting</strong> and balance reconciliation keep records honest.</li>
+                <li><strong>Income &amp; transfers</strong> log deposits or move money without inflating spending.</li>
               </ul>
               <img class="story-mobile-shot" src="./assets/screenshots/sources.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA Sources screen showing allocation chart and bank, cash, and wallet balances" />
             </article>
@@ -126,12 +242,12 @@
                 <span class="story-num">03 / 04</span>
                 <span class="story-focus-tag">Focus · Filters &amp; daily timeline</span>
               </div>
-              <h3>Find any expense<br /><em>in seconds.</em></h3>
-              <p class="story-step-lead">A clean, searchable history grouped by day—so asking “where did it go?” always has a clear answer.</p>
+              <h3>Find any entry<br /><em>in seconds.</em></h3>
+              <p class="story-step-lead">A clean, searchable history grouped by day—so asking “where did it go?” always has an exact answer.</p>
               <ul class="story-points">
-                <li><strong>Instant search</strong> across notes, categories, methods, and sources.</li>
-                <li><strong>Type &amp; category chips</strong> narrow down expenses, income, or transfers.</li>
-                <li><strong>Grouped by day</strong> so Today and Yesterday stay easy to scan.</li>
+                <li><strong>Instant search &amp; date ranges</strong> filter by Today, Last 7d, Month, or Custom dates.</li>
+                <li><strong>Type &amp; category chips</strong> narrow down expenses, income, transfers, or adjustments.</li>
+                <li><strong>Void-and-reverse ledger</strong> preserves a clear trail instead of silent edits.</li>
               </ul>
               <img class="story-mobile-shot" src="./assets/screenshots/activity.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA Activity screen showing search, filters, and daily expense timeline" />
             </article>
@@ -142,11 +258,11 @@
                 <span class="story-focus-tag">Focus · Upcoming commitments</span>
               </div>
               <h3>Never get surprised<br /><em>by a due date.</em></h3>
-              <p class="story-step-lead">See recurring EMIs and instalments coming up in the next 30 days, and record them only when you pay.</p>
+              <p class="story-step-lead">See recurring EMIs coming up over the next 30 and 90 days, with local reminders and shortfall warnings per source.</p>
               <ul class="story-points">
-                <li><strong>30-day summary</strong> keeps upcoming commitments visible before you spend.</li>
-                <li><strong>One-tap “Mark paid”</strong> logs the payment straight against its source.</li>
-                <li><strong>Flexible schedules</strong> to edit, pause, or complete any instalment.</li>
+                <li><strong>30-day &amp; 90-day horizon</strong> keeps upcoming instalments visible before you spend.</li>
+                <li><strong>One-tap “Mark paid”</strong> logs the linked expense directly against its source.</li>
+                <li><strong>Flexible schedules</strong> let you edit, pause, resume, or complete any EMI.</li>
               </ul>
               <img class="story-mobile-shot" src="./assets/screenshots/emis.png" width="390" height="844" loading="lazy" decoding="async" alt="ARTHIKA EMIs screen showing upcoming Laptop EMI and monthly schedule" />
             </article>
@@ -162,7 +278,6 @@
             </div>
 
             <div class="story-phone-wrap">
-              <div class="story-glow" aria-hidden="true"></div>
               <div class="story-callout" id="story-callout" aria-live="polite">
                 <span class="story-callout-dot" aria-hidden="true"></span>
                 <span id="story-callout-text">Safe to spend · ₹44,130</span>
@@ -188,6 +303,57 @@
           </div>
         </div>
       </section>
+
+      <section class="install-section wrap" id="install" aria-labelledby="install-title">
+        <div class="install-header">
+          <div>
+            <p class="eyebrow"><span class="small-line" aria-hidden="true"></span> INSTALL &amp; PRIVACY</p>
+            <h2 id="install-title">Three steps.<br /><em>Then it’s yours.</em></h2>
+          </div>
+          <p class="install-intro">ARTHIKA is a standalone Android APK for Android 7 and newer. Install it directly from GitHub.</p>
+        </div>
+
+        <div class="install-grid">
+          <ol class="install-steps">
+            <li>
+              <span class="install-step-num">01</span>
+              <div>
+                <strong>Download the APK</strong>
+                <p>Use the button above or pick the latest release on GitHub.</p>
+              </div>
+            </li>
+            <li>
+              <span class="install-step-num">02</span>
+              <div>
+                <strong>Allow this install source</strong>
+                <p>If Android asks, let your browser or file manager install unknown apps.</p>
+              </div>
+            </li>
+            <li>
+              <span class="install-step-num">03</span>
+              <div>
+                <strong>Open ARTHIKA</strong>
+                <p>Your ledger starts local. Installing an update over an older version keeps your data.</p>
+              </div>
+            </li>
+          </ol>
+
+          <aside class="install-trust" aria-label="Permissions and project links">
+            <span class="sample-label">WHAT IT ASKS FOR</span>
+            <ul class="install-facts">
+              <li><strong>Biometrics</strong> — optional fingerprint or face unlock.</li>
+              <li><strong>Notifications</strong> — local EMI reminders you can turn off.</li>
+              <li><strong>Files</strong> — only when you export or restore an unencrypted JSON backup or CSV.</li>
+              <li><strong>Network</strong> — only when you check for an update in Settings → About.</li>
+            </ul>
+            <p class="install-links">
+              <a href="https://github.com/AvatarN03/Arthika-Expense" target="_blank" rel="noopener noreferrer">Source &amp; issues on GitHub</a>
+              <a href="https://github.com/AvatarN03/Arthika-Expense/releases" target="_blank" rel="noopener noreferrer">Release notes</a>
+            </p>
+          </aside>
+        </div>
+      </section>
+
       <dialog class="screen-lightbox" id="screen-lightbox" aria-labelledby="lightbox-title">
         <div class="lightbox-inner">
           <button class="lightbox-close" type="button" id="lightbox-close" aria-label="Close preview">×</button>
@@ -196,18 +362,40 @@
             <span class="sample-label" id="lightbox-index">SCREEN 01</span>
             <h3 id="lightbox-title">Home</h3>
             <p id="lightbox-description"></p>
-            <span class="lightbox-note" id="lightbox-note">Prototype preview · Sample data</span>
+            <span class="lightbox-note" id="lightbox-note">Captured from ARTHIKA</span>
           </div>
         </div>
       </dialog>
     </main>
+
     <footer class="site-footer">
       <div class="footer-top wrap">
-        <div class="footer-intro"><a class="brand footer-brand" href="#" aria-label="ARTHIKA home"><img src="./assets/brand/logo-reversed.svg" width="397" height="100" alt="ARTHIKA" /></a><p>A little clarity for your money.<br />A little space for everything else.</p></div>
-        <section class="release-note" id="download" aria-labelledby="download-title"><p class="eyebrow">ANDROID RELEASE</p><h2 id="download-title">Ready for Android.</h2><p>Download the latest standalone APK directly. Offline-first — your data stays on your device.</p><a class="release-button" id="download-button" href="https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.1.0/ARTHIKA-v1.1.0.apk" download>Download APK (v1.1.0)<span class="release-arrow" aria-hidden="true">↓</span></a><p id="download-status" role="status">v1.1.0 · Direct APK download · Updates preserve your local data.</p></section>
+        <div class="footer-intro">
+          <a class="brand footer-brand" href="#" aria-label="ARTHIKA home">
+            <img src="./assets/brand/logo-reversed.svg" width="397" height="100" alt="ARTHIKA" />
+          </a>
+          <p>A little clarity for your money.<br />A little space for everything else.</p>
+        </div>
+        <section class="release-note" id="download" aria-labelledby="download-title">
+          <p class="eyebrow">ANDROID RELEASE</p>
+          <h2 id="download-title">Ready for Android.</h2>
+          <p>Download the standalone APK for Android 7 or newer. No account, no Play Store, and no bank connection required.</p>
+          <a class="release-button" id="download-button" data-apk-download href="https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.1.0/ARTHIKA-v1.1.0.apk" download>
+            Download APK (v1.1.0)<span class="release-arrow" aria-hidden="true">↓</span>
+          </a>
+          <p id="download-status" role="status">v1.1.0 · Android 7+ · In-place updates keep your local data.</p>
+        </section>
       </div>
-      <div class="footer-meta wrap"><span>Made for the everyday.</span><a href="#">Back to the beginning</a><span>ARTHIKA © <span id="year">2026</span></span></div>
-      <div class="footer-signature wrap" aria-hidden="true"><svg viewBox="0 0 1200 225" focusable="false"><text x="0" y="210" textLength="1200" lengthAdjust="spacingAndGlyphs">ARTHIKA</text></svg></div>
+      <div class="footer-meta wrap">
+        <span>Made for the everyday.</span>
+        <a href="#">Back to the beginning</a>
+        <span>ARTHIKA © <span id="year">2026</span></span>
+      </div>
+      <div class="footer-signature wrap" aria-hidden="true">
+        <svg viewBox="0 0 1200 225" focusable="false">
+          <text x="0" y="210" textLength="1200" lengthAdjust="spacingAndGlyphs">ARTHIKA</text>
+        </svg>
+      </div>
     </footer>
   </body>
 </html>

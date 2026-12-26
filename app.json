@@ -15,9 +15,9 @@
       "package": "com.arthika.expense",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#F6F8F7",
-        "foregroundImage": "./assets/images/arthika-symbol-color.png",
-        "monochromeImage": "./assets/images/arthika-symbol-color.png"
+        "backgroundColor": "#0F3D2E",
+        "foregroundImage": "./assets/images/arthika-app-icon.png",
+        "monochromeImage": "./assets/images/arthika-adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [

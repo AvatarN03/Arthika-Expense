@@ -6,6 +6,7 @@ import {
   PanResponder,
   Pressable,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,81 +22,219 @@ type BottomDrawerSheetProps = {
   title: string;
   subtitle?: string;
   heightPct?: `${number}%`;
+  maxHeightPct?: `${number}%`;
   closeDisabled?: boolean;
   onClose: () => void;
   children: ReactNode;
 };
 
-const DISMISS_DISTANCE = 90;
+const DISMISS_DISTANCE = 95;
 const DISMISS_VELOCITY = 0.55;
+const EXPAND_VELOCITY = 0.45;
+const DEFAULT_MAX_PCT = 92;
+
+function parsePercent(pct: `${number}%`, fallback: number): number {
+  const num = Number.parseFloat(pct.replace('%', ''));
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.min(98, Math.max(25, num));
+}
+
+function springSheetTo(
+  sheetHeight: Animated.Value,
+  targetHeight: number,
+  reducedMotion: boolean,
+  onDone?: () => void,
+) {
+  if (reducedMotion) {
+    sheetHeight.setValue(targetHeight);
+    onDone?.();
+    return;
+  }
+  Animated.spring(sheetHeight, {
+    toValue: targetHeight,
+    useNativeDriver: false,
+    damping: 26,
+    stiffness: 260,
+    mass: 0.9,
+  }).start(({ finished }) => {
+    if (finished) onDone?.();
+  });
+}
+
+function closeSheetWithTiming(
+  sheetHeight: Animated.Value,
+  reducedMotion: boolean,
+  onClose: () => void,
+) {
+  if (reducedMotion) {
+    onClose();
+    return;
+  }
+  Animated.timing(sheetHeight, {
+    toValue: 0,
+    duration: 180,
+    easing: Easing.in(Easing.cubic),
+    useNativeDriver: false,
+  }).start(({ finished }) => {
+    if (finished) onClose();
+  });
+}
+
+type DragTracker = {
+  currentHeight: number;
+  dragStartHeight: number;
+};
+
+function createDragResponder(params: {
+  captureOnStart: boolean;
+  sheetHeight: Animated.Value;
+  tracker: DragTracker;
+  baseHeight: number;
+  expandedHeight: number;
+  closeDisabled: boolean;
+  reducedMotion: boolean;
+  onClose: () => void;
+}) {
+  const {
+    captureOnStart,
+    sheetHeight,
+    tracker,
+    baseHeight,
+    expandedHeight,
+    closeDisabled,
+    reducedMotion,
+    onClose,
+  } = params;
+
+  return PanResponder.create({
+    onStartShouldSetPanResponder: () => captureOnStart && !closeDisabled,
+    onMoveShouldSetPanResponder: (_, gesture) =>
+      !closeDisabled &&
+      Math.abs(gesture.dy) > 4 &&
+      Math.abs(gesture.dy) > Math.abs(gesture.dx),
+    onPanResponderGrant: () => {
+      sheetHeight.stopAnimation((value) => {
+        tracker.currentHeight = value;
+        tracker.dragStartHeight = value;
+      });
+    },
+    onPanResponderMove: (_, gesture) => {
+      const nextHeight = tracker.dragStartHeight - gesture.dy;
+      const clamped = Math.max(0, Math.min(expandedHeight, nextHeight));
+      sheetHeight.setValue(clamped);
+    },
+    onPanResponderRelease: (_, gesture) => {
+      if (closeDisabled) {
+        springSheetTo(sheetHeight, baseHeight, reducedMotion);
+        return;
+      }
+      const finalHeight = Math.max(
+        0,
+        Math.min(expandedHeight, tracker.dragStartHeight - gesture.dy),
+      );
+      const midHeight = (baseHeight + expandedHeight) / 2;
+
+      if (
+        finalHeight <= baseHeight - DISMISS_DISTANCE ||
+        (gesture.vy >= DISMISS_VELOCITY && tracker.dragStartHeight <= baseHeight + 24)
+      ) {
+        closeSheetWithTiming(sheetHeight, reducedMotion, onClose);
+        return;
+      }
+
+      if (gesture.vy >= DISMISS_VELOCITY && finalHeight > baseHeight) {
+        springSheetTo(sheetHeight, baseHeight, reducedMotion);
+        return;
+      }
+
+      if (
+        expandedHeight > baseHeight + 12 &&
+        (finalHeight >= midHeight || gesture.vy <= -EXPAND_VELOCITY)
+      ) {
+        springSheetTo(sheetHeight, expandedHeight, reducedMotion);
+        return;
+      }
+
+      springSheetTo(sheetHeight, baseHeight, reducedMotion);
+    },
+    onPanResponderTerminate: () => {
+      const midHeight = (baseHeight + expandedHeight) / 2;
+      springSheetTo(
+        sheetHeight,
+        tracker.currentHeight >= midHeight ? expandedHeight : baseHeight,
+        reducedMotion,
+      );
+    },
+  });
+}
 
 /**
- * Reusable bottom drawer sheet with interactive swipe-down-to-dismiss on the
- * top handle and header, matching ARTHIKA's modal styling.
+ * Reusable bottom drawer sheet with a top grab handle and two-way dragging:
+ * drag up to expand height, drag down to lower height, or swipe further down to dismiss.
  */
 export function BottomDrawerSheet({
   visible,
   title,
   subtitle,
   heightPct = '66.67%',
+  maxHeightPct = `${DEFAULT_MAX_PCT}%`,
   closeDisabled = false,
   onClose,
   children,
 }: BottomDrawerSheetProps) {
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
-  const [translateY] = useState(() => new Animated.Value(0));
+  const { height: windowHeight } = useWindowDimensions();
+
+  const basePct = parsePercent(heightPct, 66.67);
+  const maxPct = Math.max(basePct, parsePercent(maxHeightPct, DEFAULT_MAX_PCT));
+  const baseHeight = Math.round((windowHeight * basePct) / 100);
+  const expandedHeight = Math.round((windowHeight * maxPct) / 100);
+
+  const [sheetHeight] = useState(() => new Animated.Value(baseHeight));
+
+  const { handlePanResponder, headerPanResponder, setCurrentHeight, resetHeight } = useMemo(() => {
+    const tracker: DragTracker = {
+      currentHeight: baseHeight,
+      dragStartHeight: baseHeight,
+    };
+    const shared = {
+      sheetHeight,
+      tracker,
+      baseHeight,
+      expandedHeight,
+      closeDisabled,
+      reducedMotion,
+      onClose,
+    };
+    return {
+      handlePanResponder: createDragResponder({ ...shared, captureOnStart: true }),
+      headerPanResponder: createDragResponder({ ...shared, captureOnStart: false }),
+      setCurrentHeight: (next: number) => {
+        tracker.currentHeight = next;
+      },
+      resetHeight: (next: number) => {
+        tracker.currentHeight = next;
+        tracker.dragStartHeight = next;
+      },
+    };
+  }, [baseHeight, expandedHeight, closeDisabled, reducedMotion, onClose, sheetHeight]);
+
+  useEffect(() => {
+    const id = sheetHeight.addListener(({ value }) => {
+      setCurrentHeight(value);
+    });
+    return () => {
+      sheetHeight.removeListener(id);
+    };
+  }, [sheetHeight, setCurrentHeight]);
 
   useEffect(() => {
     if (visible) {
-      translateY.setValue(0);
+      sheetHeight.setValue(baseHeight);
+      resetHeight(baseHeight);
     }
-  }, [visible, translateY]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          !closeDisabled &&
-          gesture.dy > 6 &&
-          Math.abs(gesture.dy) > Math.abs(gesture.dx),
-        onPanResponderMove: (_, gesture) => {
-          if (gesture.dy > 0) {
-            translateY.setValue(gesture.dy);
-          }
-        },
-        onPanResponderRelease: (_, gesture) => {
-          if (
-            !closeDisabled &&
-            (gesture.dy >= DISMISS_DISTANCE || gesture.vy >= DISMISS_VELOCITY)
-          ) {
-            Animated.timing(translateY, {
-              toValue: 500,
-              duration: reducedMotion ? 0 : 180,
-              easing: Easing.in(Easing.cubic),
-              useNativeDriver: true,
-            }).start(({ finished }) => {
-              if (finished) onClose();
-            });
-          } else {
-            Animated.spring(translateY, {
-              toValue: 0,
-              useNativeDriver: true,
-              bounciness: 4,
-            }).start();
-          }
-        },
-        onPanResponderTerminate: () => {
-          Animated.spring(translateY, {
-            toValue: 0,
-            useNativeDriver: true,
-            bounciness: 4,
-          }).start();
-        },
-      }),
-    [closeDisabled, onClose, reducedMotion, translateY],
-  );
+  }, [visible, baseHeight, sheetHeight, resetHeight]);
 
   return (
     <Modal
@@ -119,38 +258,43 @@ export function BottomDrawerSheet({
           style={[
             styles.sheet,
             {
-              height: heightPct,
+              height: sheetHeight,
               backgroundColor: theme.background,
-              transform: [{ translateY }],
             },
           ]}>
           <SafeAreaView edges={['bottom']} style={styles.sheetInner}>
-            <View {...panResponder.panHandlers}>
-              <View style={styles.handleWrap}>
-                <View style={[styles.handle, { backgroundColor: theme.border }]} />
-              </View>
+            <View
+              {...handlePanResponder.panHandlers}
+              accessible
+              accessibilityRole="adjustable"
+              accessibilityLabel="Resize sheet handle"
+              accessibilityHint="Drag up to expand, drag down to lower or close"
+              style={styles.handleWrap}>
+              <View style={[styles.handle, { backgroundColor: theme.border }]} />
+            </View>
 
-              <View style={[styles.header, { borderBottomColor: theme.border }]}>
-                <View style={styles.headerText}>
-                  <ThemedText type="subtitle">{title}</ThemedText>
-                  {subtitle && (
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {subtitle}
-                    </ThemedText>
-                  )}
-                </View>
-                <Pressable
-                  onPress={() => {
-                    if (!closeDisabled) onClose();
-                  }}
-                  disabled={closeDisabled}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                  hitSlop={8}
-                  style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}>
-                  <AppIcon name="close" size={18} colorKey="textSecondary" />
-                </Pressable>
+            <View
+              {...headerPanResponder.panHandlers}
+              style={[styles.header, { borderBottomColor: theme.border }]}>
+              <View style={styles.headerText}>
+                <ThemedText type="subtitle">{title}</ThemedText>
+                {subtitle && (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {subtitle}
+                  </ThemedText>
+                )}
               </View>
+              <Pressable
+                onPress={() => {
+                  if (!closeDisabled) onClose();
+                }}
+                disabled={closeDisabled}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                hitSlop={8}
+                style={({ pressed }) => [styles.closeBtn, pressed && styles.pressed]}>
+                <AppIcon name="close" size={18} colorKey="textSecondary" />
+              </Pressable>
             </View>
 
             {children}
@@ -180,11 +324,11 @@ const styles = StyleSheet.create({
   },
   handleWrap: {
     alignItems: 'center',
-    paddingTop: Spacing.two + 2,
-    paddingBottom: Spacing.two,
+    paddingTop: Spacing.two + 4,
+    paddingBottom: Spacing.two + 2,
   },
   handle: {
-    width: 40,
+    width: 44,
     height: 4,
     borderRadius: Radii.pill,
   },

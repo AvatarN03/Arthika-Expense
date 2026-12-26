@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -47,6 +47,17 @@ export function PinPad({
   biometricDisabled = false,
 }: PinPadProps) {
   const theme = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompact = windowHeight < 600;
+  const isVeryCompact = windowHeight < 460;
+
+  const keyHeight = isVeryCompact ? 40 : isCompact ? 48 : 62;
+  const rowGap = isVeryCompact ? 6 : isCompact ? 8 : Spacing.two + 4;
+  const containerGap = isVeryCompact ? 10 : isCompact ? 14 : Spacing.four;
+  const dotSize = isVeryCompact ? 11 : 14;
+  const digitFontSize = isVeryCompact ? 18 : isCompact ? 20 : 24;
+  const digitLineHeight = isVeryCompact ? 22 : isCompact ? 24 : 28;
+  const maxPadWidth = isVeryCompact ? 256 : 296;
 
   function handleDigit(digit: string) {
     if (disabled || value.length >= length) return;
@@ -68,9 +79,9 @@ export function PinPad({
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { gap: containerGap }]}>
       <View
-        style={styles.dotsRow}
+        style={[styles.dotsRow, { gap: isVeryCompact ? Spacing.two : Spacing.three }]}
         accessible
         accessibilityLabel={`${value.length} digits entered`}>
         {Array.from({ length }, (_, index) => {
@@ -81,6 +92,8 @@ export function PinPad({
               style={[
                 styles.dot,
                 {
+                  width: dotSize,
+                  height: dotSize,
                   borderColor: filled ? theme.primary : theme.border,
                   backgroundColor: filled ? theme.primary : 'transparent',
                 },
@@ -90,9 +103,9 @@ export function PinPad({
         })}
       </View>
 
-      <View style={styles.keypad}>
+      <View style={[styles.keypad, { maxWidth: maxPadWidth, gap: rowGap }]}>
         {KEY_ROWS.map((row, rowIndex) => (
-          <View key={rowIndex} style={styles.keyRow}>
+          <View key={rowIndex} style={[styles.keyRow, { gap: rowGap }]}>
             {row.map((key) => {
               if (key === 'left') {
                 if (onBiometricPress) {
@@ -106,10 +119,15 @@ export function PinPad({
                       style={({ pressed }) => [
                         styles.keyButton,
                         styles.utilityKey,
+                        { height: keyHeight },
                         pressed && { backgroundColor: theme.backgroundElement },
                         (disabled || biometricDisabled) && styles.disabled,
                       ]}>
-                      <AppIcon name="fingerprint" size={26} colorKey="primary" />
+                      <AppIcon
+                        name="fingerprint"
+                        size={isVeryCompact ? 20 : isCompact ? 23 : 26}
+                        colorKey="primary"
+                      />
                     </Pressable>
                   );
                 }
@@ -125,6 +143,7 @@ export function PinPad({
                     style={({ pressed }) => [
                       styles.keyButton,
                       styles.utilityKey,
+                      { height: keyHeight },
                       pressed && !clearDisabled && styles.pressed,
                       clearDisabled && styles.disabled,
                     ]}>
@@ -148,10 +167,15 @@ export function PinPad({
                     style={({ pressed }) => [
                       styles.keyButton,
                       styles.utilityKey,
+                      { height: keyHeight },
                       pressed && !backDisabled && styles.pressed,
                       backDisabled && styles.disabled,
                     ]}>
-                    <AppIcon name="backspace" size={22} colorKey="textSecondary" />
+                    <AppIcon
+                      name="backspace"
+                      size={isVeryCompact ? 18 : 22}
+                      colorKey="textSecondary"
+                    />
                   </Pressable>
                 );
               }
@@ -166,12 +190,19 @@ export function PinPad({
                   style={({ pressed }) => [
                     styles.keyButton,
                     {
+                      height: keyHeight,
+                      borderRadius: isVeryCompact ? Radii.medium : Radii.large,
                       backgroundColor: pressed ? theme.backgroundSelected : theme.surface,
                       borderColor: pressed ? theme.primary : theme.border,
                     },
                     disabled && styles.disabled,
                   ]}>
-                  <ThemedText type="subtitle" style={styles.digitText}>
+                  <ThemedText
+                    type="subtitle"
+                    style={[
+                      styles.digitText,
+                      { fontSize: digitFontSize, lineHeight: digitLineHeight },
+                    ]}>
                     {key}
                   </ThemedText>
                 </Pressable>

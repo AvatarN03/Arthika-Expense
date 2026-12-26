@@ -10,6 +10,7 @@ export type StatusBadgeTone = 'neutral' | 'primary' | 'positive' | 'warning' | '
 type StatusBadgeProps = {
   label: string;
   tone?: StatusBadgeTone;
+  compact?: boolean;
 };
 
 const TONE_COLOR_MAP: Record<StatusBadgeTone, ThemeColor> = {
@@ -21,7 +22,7 @@ const TONE_COLOR_MAP: Record<StatusBadgeTone, ThemeColor> = {
 };
 
 /** Compact outlined pill badge used for statuses, categories, and alert severities. */
-export function StatusBadge({ label, tone = 'neutral' }: StatusBadgeProps) {
+export function StatusBadge({ label, tone = 'neutral', compact = false }: StatusBadgeProps) {
   const theme = useTheme();
   const colorKey = TONE_COLOR_MAP[tone];
 
@@ -29,12 +30,16 @@ export function StatusBadge({ label, tone = 'neutral' }: StatusBadgeProps) {
     <View
       style={[
         styles.badge,
+        compact && styles.compactBadge,
         {
           borderColor: tone === 'neutral' ? theme.border : theme[colorKey],
           backgroundColor: theme.backgroundElement,
         },
       ]}>
-      <ThemedText type="label" themeColor={colorKey}>
+      <ThemedText
+        type="label"
+        themeColor={colorKey}
+        style={compact ? styles.compactText : undefined}>
         {label}
       </ThemedText>
     </View>
@@ -48,5 +53,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
     paddingVertical: 2,
     alignSelf: 'flex-start',
+  },
+  compactBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  compactText: {
+    fontSize: 10,
+    lineHeight: 13,
   },
 });
