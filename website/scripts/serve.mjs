@@ -17,10 +17,12 @@ const files = new Map([
   ...['gsap.min.js', 'ScrollTrigger.min.js'].map((file) => [
     `/assets/vendor/${file}`, [`assets/vendor/${file}`, 'text/javascript; charset=utf-8'],
   ]),
-  ...['home', 'sources', 'activity', 'emis', 'settings'].flatMap((name) => [
-    [`/assets/screenshots/${name}.webp`, [`assets/screenshots/${name}.webp`, 'image/webp']],
-    [`/assets/screenshots/${name}.png`, [`assets/screenshots/${name}.png`, 'image/png']],
-  ]),
+  ...['home', 'home-lower', 'sources', 'activity', 'due', 'emis', 'add-expense', 'settings']
+    .flatMap((name) => [name, `${name}-dark`])
+    .flatMap((name) => [
+      [`/assets/screenshots/${name}.webp`, [`assets/screenshots/${name}.webp`, 'image/webp']],
+      [`/assets/screenshots/${name}.png`, [`assets/screenshots/${name}.png`, 'image/png']],
+    ]),
 ]);
 const port = Number(process.env.PORT || 4173);
 const server = createServer(async (request, response) => {
