@@ -80,7 +80,7 @@ Official reference: [Vercel build configuration and root directory](https://verc
 
 ## Download button
 
-There is intentionally no fake APK link. The release button reports that the Android build is not published. Once a signed standalone APK exists, replace it with an anchor pointing at the public release asset and update the status copy. Store APK binaries in GitHub Releases or another artifact host, rather than application source. The interactive balances and examples are clearly labeled sample data.
+Download buttons link to the latest signed Android APK published on GitHub Releases. `src/main.js` fetches `https://api.github.com/repos/AvatarN03/Arthika-Expense/releases/latest` at runtime and updates the download links and version labels automatically, falling back to the hardcoded URL in `index.html` if the GitHub API is unreachable. Store APK binaries in GitHub Releases rather than in application source. The interactive balances and examples are clearly labeled sample data.
 
 This prototype does not add analytics, sign-up, persistence, or a backend.
 
