@@ -639,8 +639,14 @@ if (navMenu) {
   });
 }
 
+let isPageScrollLocked = false;
+let lockedScrollY = 0;
+let lockedScrollX = 0;
+let isScrollPinned = false;
+
 // Scroll progress hairline & elevated sticky header.
 const updateScrollState = () => {
+  if (isPageScrollLocked) return;
   const scrollTop = window.scrollY;
   const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
   const progress = Math.min(1, Math.max(0, scrollTop / maxScroll));
@@ -1510,16 +1516,91 @@ initScrollChoreography();
 // Lightbox preview dialog for inspecting the active screenshot.
 const lightbox = document.getElementById('screen-lightbox');
 const lightboxMedia = document.getElementById('lightbox-media');
+const lightboxScroll = lightbox?.querySelector('.lightbox-scroll');
 const lightboxIndex = document.getElementById('lightbox-index');
+const lightboxIndexMobile = lightbox?.querySelector('.lightbox-index-mobile');
 const lightboxTitle = document.getElementById('lightbox-title');
 const lightboxDescription = document.getElementById('lightbox-description');
 const lightboxNote = document.getElementById('lightbox-note');
 const lightboxClose = document.getElementById('lightbox-close');
 
-function openLightboxForScreen(key) {
-  if (!lightbox || typeof lightbox.showModal !== 'function') return;
+let lastLightboxTrigger = null;
+
+function lockPageScroll() {
+  if (isPageScrollLocked) return;
+  isPageScrollLocked = true;
+  lockedScrollY = window.scrollY;
+  lockedScrollX = window.scrollX;
+
+  const scrollbarWidth = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+  if (scrollbarWidth > 0) {
+    document.body.style.paddingRight = `${scrollbarWidth}px`;
+  }
+
+  document.documentElement.classList.add('is-modal-open');
+  document.body.classList.add('is-modal-open');
+
+  // Pin body on non-ScrollTrigger viewports (mobile/tablet) to stop iOS Safari background rubber-banding.
+  if (!cinemaScrollTrigger?.pin || !window.matchMedia('(min-width: 861px)').matches) {
+    isScrollPinned = true;
+    document.body.classList.add('is-scroll-pinned');
+    document.body.style.top = `-${lockedScrollY}px`;
+    document.body.style.left = `-${lockedScrollX}px`;
+  }
+}
+
+function unlockPageScroll() {
+  if (!isPageScrollLocked) return;
+  const restoreY = lockedScrollY;
+  const restoreX = lockedScrollX;
+  const wasPinned = isScrollPinned;
+
+  isPageScrollLocked = false;
+  isScrollPinned = false;
+
+  document.documentElement.classList.remove('is-modal-open');
+  document.body.classList.remove('is-modal-open', 'is-scroll-pinned');
+  document.body.style.paddingRight = '';
+  document.body.style.top = '';
+  document.body.style.left = '';
+
+  if (wasPinned) {
+    const prevBehavior = document.documentElement.style.scrollBehavior;
+    document.documentElement.style.scrollBehavior = 'auto';
+    window.scrollTo(restoreX, restoreY);
+    document.documentElement.style.scrollBehavior = prevBehavior;
+  }
+
+  updateScrollState();
+}
+
+function preventBackdropScroll(event) {
+  if (!lightbox?.open) return;
+  if (!lightboxScroll || !lightboxScroll.contains(event.target)) {
+    event.preventDefault();
+    return;
+  }
+  const canScroll = lightboxScroll.scrollHeight > lightboxScroll.clientHeight + 1;
+  if (!canScroll) {
+    event.preventDefault();
+    return;
+  }
+  if (event.type === 'wheel') {
+    const atTop = lightboxScroll.scrollTop <= 0 && event.deltaY < 0;
+    const atBottom =
+      lightboxScroll.scrollTop + lightboxScroll.clientHeight >= lightboxScroll.scrollHeight - 1 &&
+      event.deltaY > 0;
+    if (atTop || atBottom) {
+      event.preventDefault();
+    }
+  }
+}
+
+function openLightboxForScreen(key, trigger = null) {
+  if (!lightbox || typeof lightbox.showModal !== 'function' || lightbox.open) return;
   const meta = screenMeta[key];
   if (!meta) return;
+  lastLightboxTrigger = trigger;
   const frame = document.createElement('div');
   frame.className = 'device-frame';
   const screen = document.createElement('div');
@@ -1528,23 +1609,27 @@ function openLightboxForScreen(key) {
   frame.append(screen);
   lightboxMedia.replaceChildren(frame);
   lightboxIndex.textContent = meta.index;
+  if (lightboxIndexMobile) lightboxIndexMobile.textContent = meta.index;
   lightboxTitle.textContent = meta.title;
   lightboxDescription.textContent = meta.description;
   lightboxNote.textContent = 'Interactive v1.3.0 preview · Sample data';
+  if (lightboxScroll) lightboxScroll.scrollTop = 0;
+  lockPageScroll();
   lightbox.showModal();
+  lightbox.focus({ preventScroll: true });
 }
 
 if (cinemaPhoneTrigger) {
   cinemaPhoneTrigger.addEventListener('click', () => {
     const key = CHAPTER_KEYS[activeChapterIndex];
-    if (key) openLightboxForScreen(key);
+    if (key) openLightboxForScreen(key, cinemaPhoneTrigger);
   });
 }
 
 for (const btn of document.querySelectorAll('[data-open-screen]')) {
   btn.addEventListener('click', () => {
     const key = btn.dataset.openScreen;
-    if (key) openLightboxForScreen(key);
+    if (key) openLightboxForScreen(key, btn);
   });
 }
 
@@ -1552,5 +1637,12 @@ if (lightbox) {
   lightboxClose?.addEventListener('click', () => lightbox.close());
   lightbox.addEventListener('click', (event) => {
     if (event.target === lightbox) lightbox.close();
+  });
+  lightbox.addEventListener('wheel', preventBackdropScroll, { passive: false });
+  lightbox.addEventListener('touchmove', preventBackdropScroll, { passive: false });
+  lightbox.addEventListener('close', () => {
+    unlockPageScroll();
+    lastLightboxTrigger?.focus({ preventScroll: true });
+    lastLightboxTrigger = null;
   });
 }

@@ -598,15 +598,20 @@
         </div>
       </section>
 
-      <dialog class="screen-lightbox" id="screen-lightbox" aria-labelledby="lightbox-title">
+      <dialog class="screen-lightbox" id="screen-lightbox" aria-labelledby="lightbox-title" tabindex="-1">
         <div class="lightbox-inner">
-          <button class="lightbox-close" type="button" id="lightbox-close" aria-label="Close preview">×</button>
-          <div class="lightbox-media" id="lightbox-media"></div>
-          <div class="lightbox-copy">
-            <span class="sample-label" id="lightbox-index">SCREEN 01</span>
-            <h3 id="lightbox-title">Home</h3>
-            <p id="lightbox-description"></p>
-            <span class="lightbox-note" id="lightbox-note">Captured from ARTHIKA</span>
+          <div class="lightbox-topbar">
+            <span class="sample-label lightbox-index-mobile" aria-hidden="true">SCREEN 01</span>
+            <button class="lightbox-close" type="button" id="lightbox-close" aria-label="Close preview">×</button>
+          </div>
+          <div class="lightbox-scroll">
+            <div class="lightbox-media" id="lightbox-media"></div>
+            <div class="lightbox-copy">
+              <span class="sample-label" id="lightbox-index">SCREEN 01</span>
+              <h3 id="lightbox-title">Home</h3>
+              <p id="lightbox-description"></p>
+              <span class="lightbox-note" id="lightbox-note">Interactive v1.3.0 preview · Sample data</span>
+            </div>
           </div>
         </div>
       </dialog>
