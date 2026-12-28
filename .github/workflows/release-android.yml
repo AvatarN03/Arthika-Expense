@@ -1,0 +1,182 @@
+name: Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build (e.g. v1.3.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build & Publish Signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Resolve release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=ARTHIKA-${TAG}.apk" >> "$GITHUB_OUTPUT"
+          echo "Building release tag: ${TAG}"
+
+      - name: Verify signing secrets are configured
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$ANDROID_KEYSTORE_BASE64" ] && missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -z "$KEYSTORE_PASSWORD" ] && missing="$missing KEYSTORE_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && missing="$missing KEY_ALIAS"
+          [ -z "$KEY_PASSWORD" ] && missing="$missing KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub repository secrets:$missing"
+            echo "Export your existing EAS Android keystore (npx eas-cli@latest credentials) and add these secrets in GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Generate native Android project (Expo CNG)
+        run: npx expo prebuild --platform android --non-interactive --clean
+
+      - name: Build release APK
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK and compute SHA-256 checksums
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: |
+          set -euo pipefail
+
+          # Decode keystore to a temporary path outside the repo
+          KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+
+          # Find the latest installed Android build-tools directory (apksigner + zipalign)
+          BUILD_TOOLS_DIR="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          ZIPALIGN="${BUILD_TOOLS_DIR}/zipalign"
+
+          RAW_APK="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RAW_APK" ]; then
+            RAW_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          if [ ! -f "$RAW_APK" ]; then
+            echo "::error::Could not find release APK under android/app/build/outputs/apk/release/"
+            exit 1
+          fi
+
+          mkdir -p dist
+          ALIGNED_APK="${RUNNER_TEMP}/aligned.apk"
+          SIGNED_APK="dist/${APK_NAME}"
+
+          "$ZIPALIGN" -p -f 4 "$RAW_APK" "$ALIGNED_APK"
+          "$APKSIGNER" sign \
+            --ks "$KEYSTORE_PATH" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass env:KEY_PASSWORD \
+            --out "$SIGNED_APK" \
+            "$ALIGNED_APK"
+
+          # Verify signature and extract certificate SHA-256 fingerprint
+          CERT_INFO="$("$APKSIGNER" verify --print-certs "$SIGNED_APK")"
+          echo "$CERT_INFO"
+          CERT_SHA256="$(echo "$CERT_INFO" | grep -m1 'SHA-256 digest:' | awk '{print $NF}')"
+
+          # Compute APK file SHA-256
+          (cd dist && sha256sum "$APK_NAME" > "${APK_NAME}.sha256")
+          APK_SHA256="$(awk '{print $1}' "dist/${APK_NAME}.sha256")"
+
+          # Clean up keystore immediately
+          rm -f "$KEYSTORE_PATH" "$ALIGNED_APK"
+
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Build Verification"
+            echo "| Check | Value |"
+            echo "| --- | --- |"
+            echo "| File | \`${APK_NAME}\` |"
+            echo "| APK SHA-256 | \`${APK_SHA256}\` |"
+            echo "| Signing Cert SHA-256 | \`${CERT_SHA256}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ARTHIKA ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/${{ steps.meta.outputs.apk_name }}
+            dist/${{ steps.meta.outputs.apk_name }}.sha256
+          append_body: true
+          body: |
+            ### Verification Checksums
+            - **APK:** `${{ steps.meta.outputs.apk_name }}`
+            - **APK SHA-256:** `${{ steps.sign.outputs.apk_sha256 }}`
+            - **Signing Cert SHA-256:** `${{ steps.sign.outputs.cert_sha256 }}`
+
+            Verify on Windows PowerShell:
+            ```powershell
+            Get-FileHash .\${{ steps.meta.outputs.apk_name }} -Algorithm SHA256
+            ```
+
+            Verify on Linux / macOS:
+            ```bash
+            sha256sum -c ${{ steps.meta.outputs.apk_name }}.sha256
+            ```
