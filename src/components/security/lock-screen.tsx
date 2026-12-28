@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { PinPad } from '@/components/security/pin-pad';
+import { PinPad, PinSlots } from '@/components/security/pin-pad';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -142,7 +142,8 @@ export function LockScreen({
             </ThemedText>
           </View>
 
-          <View style={styles.padSection}>
+          <View style={styles.inputSection}>
+            <PinSlots value={pin} length={pinLength} disabled={isVerifying} />
             <View style={styles.feedback}>
               {isVerifying ? (
                 <ThemedText
@@ -161,11 +162,14 @@ export function LockScreen({
                 </ThemedText>
               ) : null}
             </View>
+          </View>
 
+          <View style={styles.padSection}>
             <PinPad
               value={pin}
               length={pinLength}
               disabled={isVerifying}
+              showInput={false}
               onChange={(next) => {
                 setPin(next);
                 if (error) setError(null);
@@ -217,10 +221,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     letterSpacing: 0.4,
   },
-  padSection: {
+  inputSection: {
     width: '100%',
     alignItems: 'center',
     gap: Spacing.two,
+  },
+  padSection: {
+    width: '100%',
+    alignItems: 'center',
   },
   feedback: {
     minHeight: 22,

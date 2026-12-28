@@ -5,6 +5,7 @@ import {
   PlusJakartaSans_700Bold,
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
+import * as Linking from 'expo-linking';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +21,10 @@ import { AppLockProvider } from '@/contexts/app-lock-context';
 import { AppPreferencesProvider, useAppPreferences } from '@/contexts/app-preferences-context';
 import { PrivacyProvider } from '@/contexts/privacy-context';
 import { DatabaseProvider } from '@/database/database-provider';
+import {
+  isQuickAddExpenseUrl,
+  requestQuickAddExpense,
+} from '@/lib/quick-add-intent';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -42,6 +47,28 @@ function ThemedAppShell() {
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(palette.background).catch(() => {});
   }, [palette.background]);
+
+  useEffect(() => {
+    let active = true;
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (active && isQuickAddExpenseUrl(url)) {
+          requestQuickAddExpense();
+        }
+      })
+      .catch(() => {});
+
+    const subscription = Linking.addEventListener('url', (event) => {
+      if (isQuickAddExpenseUrl(event.url)) {
+        requestQuickAddExpense();
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
 
   return (
     <ThemeProvider value={navigationTheme}>

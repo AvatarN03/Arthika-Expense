@@ -558,6 +558,7 @@ const styles = StyleSheet.create({
   currencyPrefix: { fontFamily: FontFamilies.bold },
   amountInput: {
     flex: 1,
+    minWidth: 0,
     fontFamily: FontFamilies.bold,
     fontSize: 32,
     lineHeight: 38,

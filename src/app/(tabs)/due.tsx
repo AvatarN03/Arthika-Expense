@@ -419,9 +419,8 @@ export default function DueScreen() {
   }
 
   async function handleCreate(input: CreateEmiSchedule) {
-    const isFirstEmi = schedules.length === 0;
     const created = await emiRepository.create(input);
-    if (isFirstEmi && reminderPrefs.emiRemindersEnabled) {
+    if (reminderPrefs.emiRemindersEnabled) {
       const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
       if (status === 'undetermined') {
         await notificationService.requestPermissions().catch(() => 'unsupported' as const);
@@ -504,13 +503,13 @@ export default function DueScreen() {
       showToast('Reminder updated.', 'positive');
     } else {
       await reminderRepository.create(input);
-      if (input.notifyEnabled) {
-        const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
-        if (status === 'undetermined') {
-          await notificationService.requestPermissions().catch(() => 'unsupported' as const);
-        }
-      }
       showToast('Reminder added.', 'positive');
+    }
+    if (input.notifyEnabled) {
+      const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
+      if (status === 'undetermined') {
+        await notificationService.requestPermissions().catch(() => 'unsupported' as const);
+      }
     }
     notifyDataChanged();
     await refresh();

@@ -6,10 +6,90 @@ import { Radii, Spacing } from '@/constants/theme';
 import type { PinLength } from '@/domain/app-lock';
 import { useTheme } from '@/hooks/use-theme';
 
+type PinSlotsProps = {
+  value: string;
+  length: PinLength;
+  disabled?: boolean;
+};
+
+export function PinSlots({ value, length, disabled = false }: PinSlotsProps) {
+  const theme = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompact = windowHeight < 600;
+  const isVeryCompact = windowHeight < 460;
+
+  const isSixDigit = length === 6;
+  const slotSize = isVeryCompact
+    ? isSixDigit
+      ? 32
+      : 36
+    : isCompact
+      ? isSixDigit
+        ? 36
+        : 42
+      : isSixDigit
+        ? 40
+        : 48;
+  const slotGap = isVeryCompact
+    ? isSixDigit
+      ? 6
+      : Spacing.two
+    : isCompact
+      ? isSixDigit
+        ? Spacing.two
+        : Spacing.two + 2
+      : isSixDigit
+        ? Spacing.two
+        : Spacing.two + 4;
+  const slotRadius = slotSize <= 36 ? Radii.small : Radii.medium;
+  const innerDotSize = isVeryCompact ? 8 : slotSize >= 44 ? 12 : 10;
+
+  return (
+    <View
+      style={[styles.slotsRow, { gap: slotGap }]}
+      accessible
+      accessibilityLabel={`${value.length} of ${length} digits entered`}>
+      {Array.from({ length }, (_, index) => {
+        const filled = index < value.length;
+        const isActive = index === value.length && !disabled;
+        return (
+          <View
+            key={index}
+            style={[
+              styles.slot,
+              {
+                width: slotSize,
+                height: slotSize,
+                borderRadius: slotRadius,
+                borderColor: filled || isActive ? theme.primary : theme.border,
+                backgroundColor: filled ? theme.backgroundSelected : theme.surface,
+              },
+            ]}>
+            {filled ? (
+              <View
+                style={[
+                  styles.slotDot,
+                  {
+                    width: innerDotSize,
+                    height: innerDotSize,
+                    backgroundColor: theme.primary,
+                  },
+                ]}
+              />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 type PinPadProps = {
   value: string;
   length: PinLength;
   disabled?: boolean;
+  /** Whether to render the rounded-square PIN slot row above the keypad. */
+  showInput?: boolean;
   onChange: (next: string) => void;
   onComplete?: (pin: string) => void;
   /** Optional left utility action on the bottom row (e.g., fingerprint unlock). */
@@ -41,6 +121,7 @@ export function PinPad({
   value,
   length,
   disabled = false,
+  showInput = true,
   onChange,
   onComplete,
   onBiometricPress,
@@ -53,8 +134,11 @@ export function PinPad({
 
   const keyHeight = isVeryCompact ? 40 : isCompact ? 48 : 62;
   const rowGap = isVeryCompact ? 6 : isCompact ? 8 : Spacing.two + 4;
-  const containerGap = isVeryCompact ? 10 : isCompact ? 14 : Spacing.four;
-  const dotSize = isVeryCompact ? 11 : 14;
+  const containerGap = isVeryCompact
+    ? Spacing.three
+    : isCompact
+      ? Spacing.four + Spacing.one
+      : Spacing.five + Spacing.three;
   const digitFontSize = isVeryCompact ? 18 : isCompact ? 20 : 24;
   const digitLineHeight = isVeryCompact ? 22 : isCompact ? 24 : 28;
   const maxPadWidth = isVeryCompact ? 256 : 296;
@@ -80,28 +164,7 @@ export function PinPad({
 
   return (
     <View style={[styles.container, { gap: containerGap }]}>
-      <View
-        style={[styles.dotsRow, { gap: isVeryCompact ? Spacing.two : Spacing.three }]}
-        accessible
-        accessibilityLabel={`${value.length} digits entered`}>
-        {Array.from({ length }, (_, index) => {
-          const filled = index < value.length;
-          return (
-            <View
-              key={index}
-              style={[
-                styles.dot,
-                {
-                  width: dotSize,
-                  height: dotSize,
-                  borderColor: filled ? theme.primary : theme.border,
-                  backgroundColor: filled ? theme.primary : 'transparent',
-                },
-              ]}
-            />
-          );
-        })}
-      </View>
+      {showInput ? <PinSlots value={value} length={length} disabled={disabled} /> : null}
 
       <View style={[styles.keypad, { maxWidth: maxPadWidth, gap: rowGap }]}>
         {KEY_ROWS.map((row, rowIndex) => (
@@ -221,18 +284,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.four,
   },
-  dotsRow: {
+  slotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three,
-    minHeight: 24,
+    gap: Spacing.two + 4,
   },
-  dot: {
-    width: 14,
-    height: 14,
+  slot: {
+    borderRadius: Radii.medium,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slotDot: {
     borderRadius: Radii.pill,
-    borderWidth: 2,
   },
   keypad: {
     width: '100%',

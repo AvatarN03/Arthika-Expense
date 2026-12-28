@@ -2,7 +2,7 @@
   "expo": {
     "name": "ARTHIKA",
     "slug": "arthika-expense",
-    "version": "1.3.2",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/images/arthika-app-icon.png",
     "scheme": "arthikaexpense",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.arthika.expense",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#0F3D2E",
         "foregroundImage": "./assets/images/arthika-app-icon.png",
@@ -47,7 +47,27 @@
           "faceIDPermission": "Allow ARTHIKA to unlock with Face ID."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "QuickAddExpense",
+              "label": "Quick Add Expense",
+              "description": "Tap to open ARTHIKA and log an expense.",
+              "minWidth": "110dp",
+              "minHeight": "56dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 1,
+              "maxResizeWidth": "280dp",
+              "maxResizeHeight": "110dp",
+              "resizeMode": "horizontal|vertical",
+              "widgetCategory": "home_screen"
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

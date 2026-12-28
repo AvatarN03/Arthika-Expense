@@ -16,6 +16,11 @@ import { createMoneySourceRepository } from '@/database/repositories/money-sourc
 import { createSourceVisibilityRepository } from '@/database/repositories/source-visibility';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
+import {
+  consumePendingQuickAddExpense,
+  hasPendingQuickAddExpense,
+  subscribeQuickAddExpense,
+} from '@/lib/quick-add-intent';
 
 type PrimaryRouteName = 'index' | 'sources' | 'activity' | 'due';
 
@@ -239,12 +244,23 @@ export default function AppTabs() {
     () => createSourceVisibilityRepository(client),
     [client],
   );
-  const [isAddExpenseVisible, setAddExpenseVisible] = useState(false);
+  const [isAddExpenseVisible, setAddExpenseVisible] = useState(() =>
+    hasPendingQuickAddExpense(),
+  );
   const hasAutoOpenedRef = useRef(false);
   const reducedMotion = useReducedMotion();
   const { notifyDataChanged } = useAppPreferences();
 
+  const pathnameRef = useRef(pathname);
   useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+
+  useEffect(() => {
+    if (consumePendingQuickAddExpense()) {
+      hasAutoOpenedRef.current = true;
+      return;
+    }
     if (hasAutoOpenedRef.current) return;
     hasAutoOpenedRef.current = true;
     let active = true;
@@ -266,6 +282,17 @@ export default function AppTabs() {
       active = false;
     };
   }, [sourceRepository, sourceVisibilityRepository]);
+
+  useEffect(() => {
+    return subscribeQuickAddExpense(() => {
+      if (!consumePendingQuickAddExpense()) return;
+      const onPrimaryTab = PRIMARY_TABS.some((tab) => tab.href === pathnameRef.current);
+      if (!onPrimaryTab) {
+        router.navigate('/');
+      }
+      setAddExpenseVisible(true);
+    });
+  }, []);
 
   const currentTabIndex = PRIMARY_TABS.findIndex((tab) => tab.href === pathname);
   const isPrimaryTab = currentTabIndex !== -1;

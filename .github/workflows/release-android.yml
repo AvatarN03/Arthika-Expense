@@ -165,28 +165,45 @@ jobs:
             echo "| Signing Cert SHA-256 | \`${CERT_SHA256}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build structured release notes
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          APK_SHA256: ${{ steps.sign.outputs.apk_sha256 }}
+          CERT_SHA256: ${{ steps.sign.outputs.cert_sha256 }}
+        run: |
+          set -euo pipefail
+          TAG_NOTES="$(git tag -l --format='%(contents)' "$TAG" | sed -e 's/[[:space:]]*$//')"
+          {
+            if [ -n "$TAG_NOTES" ]; then
+              printf '%s\n\n---\n\n' "$TAG_NOTES"
+            fi
+            cat <<EOF
+          ### Verification Checksums
+
+          - **APK:** \`${APK_NAME}\`
+          - **APK SHA-256:** \`${APK_SHA256}\`
+          - **Signing Cert SHA-256:** \`${CERT_SHA256}\`
+
+          Verify on Windows PowerShell:
+          \`\`\`powershell
+          Get-FileHash .\\${APK_NAME} -Algorithm SHA256
+          \`\`\`
+
+          Verify on Linux / macOS:
+          \`\`\`bash
+          sha256sum -c ${APK_NAME}.sha256
+          \`\`\`
+          EOF
+          } > release-body.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: ARTHIKA ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
+          body_path: release-body.md
           files: |
             dist/${{ steps.meta.outputs.apk_name }}
             dist/${{ steps.meta.outputs.apk_name }}.sha256
-          append_body: true
-          body: |
-            ### Verification Checksums
-            - **APK:** `${{ steps.meta.outputs.apk_name }}`
-            - **APK SHA-256:** `${{ steps.sign.outputs.apk_sha256 }}`
-            - **Signing Cert SHA-256:** `${{ steps.sign.outputs.cert_sha256 }}`
-
-            Verify on Windows PowerShell:
-            ```powershell
-            Get-FileHash .\${{ steps.meta.outputs.apk_name }} -Algorithm SHA256
-            ```
-
-            Verify on Linux / macOS:
-            ```bash
-            sha256sum -c ${{ steps.meta.outputs.apk_name }}.sha256
-            ```
