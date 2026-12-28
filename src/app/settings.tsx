@@ -74,7 +74,7 @@ import {
 import { createReminderRepository } from '@/database/repositories/reminders';
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import type { AutoLockPolicy } from '@/domain/app-lock';
-import { parseMajorToMinor } from '@/lib/money';
+import { formatLiveAmountInput, parseMajorToMinor } from '@/lib/money';
 import type { AppUpdateRelease } from '@/domain/app-update';
 import {
   checkForAppUpdate,
@@ -306,7 +306,11 @@ export default function SettingsScreen() {
           setIncomeCategories(loadedIncomeCategories);
           setPaymentMethods(loadedMethods);
           setMonthlyBudgetMinor(loadedBudget);
-          setBudgetInput(loadedBudget !== null ? (loadedBudget / 100).toString() : '');
+          setBudgetInput(
+            loadedBudget !== null
+              ? formatLiveAmountInput((loadedBudget / 100).toString(), defaultCurrency)
+              : '',
+          );
           setActiveSources(loadedSources);
           setPrefsError(null);
         })
@@ -328,6 +332,7 @@ export default function SettingsScreen() {
       paymentMethodRepository,
       budgetRepository,
       sourceRepository,
+      defaultCurrency,
       refreshBiometricStatus,
     ]),
   );
@@ -860,7 +865,11 @@ export default function SettingsScreen() {
       setIncomeCategories(restoredIncomeCategories);
       setPaymentMethods(restoredPaymentMethods);
       setMonthlyBudgetMinor(restoredBudget);
-      setBudgetInput(restoredBudget !== null ? (restoredBudget / 100).toString() : '');
+      setBudgetInput(
+        restoredBudget !== null
+          ? formatLiveAmountInput((restoredBudget / 100).toString(), defaultCurrency)
+          : '',
+      );
       setActiveSources(restoredSources);
       notifyDataChanged();
       void syncRemindersWithPrivacy(

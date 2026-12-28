@@ -24,7 +24,7 @@ import type {
 } from '@/database/repositories/money-sources';
 import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
 import { useTheme } from '@/hooks/use-theme';
-import { getCurrencyInfo, parseMajorToMinor } from '@/lib/money';
+import { formatLiveAmountInput, getCurrencyInfo, parseMajorToMinor } from '@/lib/money';
 
 type SourceEditorFormProps =
   | {
@@ -183,7 +183,7 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
                 <TextInput
                   value={balance}
                   onChangeText={(value) => {
-                    setBalance(value);
+                    setBalance(formatLiveAmountInput(value, currency));
                     setError(null);
                   }}
                   editable={!isSaving}
@@ -237,6 +237,9 @@ export function SourceEditorForm(props: SourceEditorFormProps) {
                   })}
                   onSelect={(value) => {
                     setCurrency(value);
+                    if (balance) {
+                      setBalance(formatLiveAmountInput(balance, value));
+                    }
                     setError(null);
                   }}
                 />

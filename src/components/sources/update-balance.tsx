@@ -17,7 +17,7 @@ import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useTheme } from '@/hooks/use-theme';
-import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
+import { formatLiveAmountInput, getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -127,7 +127,7 @@ export function UpdateBalance({
             <TextInput
               value={enteredBalance}
               onChangeText={(value) => {
-                setEnteredBalance(value);
+                setEnteredBalance(formatLiveAmountInput(value, currencyCode));
                 setError(null);
               }}
               editable={!isSaving}

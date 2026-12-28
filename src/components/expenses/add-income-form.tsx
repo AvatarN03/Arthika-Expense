@@ -280,6 +280,10 @@ export function AddIncomeForm({
                 options={sourceOptions}
                 onSelect={(value) => {
                   setSourceId(value);
+                  const nextSource = sources.find((s) => s.id === value);
+                  if (nextSource && amount) {
+                    setAmount(formatLiveAmountInput(amount, nextSource.currencyCode));
+                  }
                   setError(null);
                 }}
                 placeholder="Select money source"

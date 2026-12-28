@@ -29,7 +29,7 @@ import { usePrivacy } from '@/contexts/privacy-context';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
 import { useDatabase } from '@/database/database-provider';
 import { useTheme } from '@/hooks/use-theme';
-import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
+import { formatLiveAmountInput, getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -103,7 +103,7 @@ export function CashReconciliation({
     const next = { ...denom, [face]: cleaned };
     setDenom(next);
     // Push the total into the main input so the user can see and adjust it
-    setCashOnHand(sumDenominations(next));
+    setCashOnHand(formatLiveAmountInput(sumDenominations(next), currencyCode));
     setError(null);
     setSaved(false);
   }
@@ -230,7 +230,7 @@ export function CashReconciliation({
         <Input
           value={cashOnHand}
           onChangeText={(value) => {
-            setCashOnHand(value);
+            setCashOnHand(formatLiveAmountInput(value, currencyCode));
             setError(null);
             setSaved(false);
           }}

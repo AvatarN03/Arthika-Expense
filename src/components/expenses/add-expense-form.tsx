@@ -176,8 +176,13 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
   function handleSelectSource(nextSourceId: string) {
     setSourceId(nextSourceId);
     const chosen = sources.find((s) => s.id === nextSourceId);
-    if (chosen && !hasManualPaymentMethodRef.current && !defaultPaymentMethod) {
-      setPaymentMethod(DEFAULT_PAYMENT_METHOD_BY_SOURCE[chosen.type]);
+    if (chosen) {
+      if (amount) {
+        setAmount(formatLiveAmountInput(amount, chosen.currencyCode));
+      }
+      if (!hasManualPaymentMethodRef.current && !defaultPaymentMethod) {
+        setPaymentMethod(DEFAULT_PAYMENT_METHOD_BY_SOURCE[chosen.type]);
+      }
     }
     resetDirtyState();
   }

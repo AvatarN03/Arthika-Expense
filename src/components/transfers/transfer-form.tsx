@@ -30,7 +30,7 @@ import { calculateBalancesForSources } from '@/domain/balance';
 import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
 import { validateTransfer } from '@/domain/transfer';
 import { useTheme } from '@/hooks/use-theme';
-import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
+import { formatLiveAmountInput, getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 import { ThemedText } from '../themed-text';
 
@@ -124,6 +124,10 @@ export function TransferForm({
   function handleSelectFrom(nextFromId: string) {
     const prevFromId = fromId;
     setFromId(nextFromId);
+    const nextFrom = sources.find((s) => s.id === nextFromId);
+    if (nextFrom && amount) {
+      setAmount(formatLiveAmountInput(amount, nextFrom.currencyCode));
+    }
     if (toId === nextFromId) {
       // Swap with previous From when available so From and To never match.
       const swapTarget =
@@ -204,7 +208,8 @@ export function TransferForm({
   const hasCurrencyMismatch = Boolean(
     selectedFrom && selectedTo && selectedFrom.currencyCode !== selectedTo.currencyCode,
   );
-  const currencySymbol = getCurrencySymbol(selectedFrom?.currencyCode ?? defaultCurrency);
+  const activeCurrency = selectedFrom?.currencyCode ?? defaultCurrency;
+  const currencySymbol = getCurrencySymbol(activeCurrency);
   const selectedBalanceMinor = selectedFrom
     ? (balanceById.get(selectedFrom.id) ?? selectedFrom.openingBalanceMinor)
     : 0;
@@ -273,7 +278,7 @@ export function TransferForm({
             <TextInput
               value={amount}
               onChangeText={(value) => {
-                setAmount(value);
+                setAmount(formatLiveAmountInput(value, activeCurrency));
                 setError(null);
               }}
               editable={!isSaving}

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Spacing } from '@/constants/theme';
-import { getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
+import { formatLiveAmountInput, getCurrencySymbol, parseMajorToMinor } from '@/lib/money';
 
 type SettingsBudgetSectionProps = {
   currencyCode: string;
@@ -55,8 +55,8 @@ export function SettingsBudgetSection({
 
         <Input
           value={inputValue}
-          onChangeText={onChangeInput}
-          placeholder={`e.g. ${symbol}20000`}
+          onChangeText={(text) => onChangeInput(formatLiveAmountInput(text, currencyCode))}
+          placeholder={`e.g. ${symbol}${formatLiveAmountInput('20000', currencyCode)}`}
           keyboardType="decimal-pad"
           accessibilityLabel="Monthly budget limit"
         />
