@@ -33,17 +33,26 @@ export type HomeSnapshotTimeline = (typeof HOME_SNAPSHOT_TIMELINES)[number];
 export const KEY_THEME_PREFERENCE = 'appearance.theme';
 export const KEY_DEFAULT_CURRENCY = 'appearance.currency';
 export const KEY_HOME_SNAPSHOT_TIMELINE = 'appearance.home_snapshot_timeline';
+export const KEY_SHOW_HIDDEN_SOURCES = 'sources.show_hidden';
+export const KEY_DEFAULT_SOURCE_ID = 'defaults.source_id';
+export const KEY_DEFAULT_PAYMENT_METHOD = 'defaults.payment_method';
 
 export type DisplayPreferences = {
   theme: ThemePreference;
   defaultCurrency: string;
   homeSnapshotTimeline: HomeSnapshotTimeline;
+  showHiddenSources: boolean;
+  defaultSourceId: string | null;
+  defaultPaymentMethod: string | null;
 };
 
 export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   theme: 'system',
   defaultCurrency: 'INR',
   homeSnapshotTimeline: '7d',
+  showHiddenSources: false,
+  defaultSourceId: null,
+  defaultPaymentMethod: null,
 };
 
 /** Validates and narrows an arbitrary value to a supported theme preference. */
@@ -112,25 +121,86 @@ export function parseHomeSnapshotTimeline(raw: string | undefined): HomeSnapshot
   }
 }
 
+function parseOptionalPreference(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /**
  * Persists user appearance & display defaults (theme override, default
- * currency code, and home expense snapshot timeline) in `app_settings`.
+ * currency code, home expense snapshot timeline, hidden-source visibility,
+ * and default source / payment method) in `app_settings`.
  */
 export function createDisplayPreferencesRepository(client: DatabaseClient) {
   return {
     get(): Promise<DisplayPreferences> {
       return client.withSession(async (session) => {
-        const [rawTheme, rawCurrency, rawTimeline] = await Promise.all([
+        const [
+          rawTheme,
+          rawCurrency,
+          rawTimeline,
+          rawShowHidden,
+          rawDefaultSourceId,
+          rawDefaultPaymentMethod,
+        ] = await Promise.all([
           readAppSetting(session, KEY_THEME_PREFERENCE),
           readAppSetting(session, KEY_DEFAULT_CURRENCY),
           readAppSetting(session, KEY_HOME_SNAPSHOT_TIMELINE),
+          readAppSetting(session, KEY_SHOW_HIDDEN_SOURCES),
+          readAppSetting(session, KEY_DEFAULT_SOURCE_ID),
+          readAppSetting(session, KEY_DEFAULT_PAYMENT_METHOD),
         ]);
         return {
           theme: parseThemePreference(rawTheme),
           defaultCurrency: parseCurrencyCode(rawCurrency),
           homeSnapshotTimeline: parseHomeSnapshotTimeline(rawTimeline),
+          showHiddenSources: rawShowHidden === '1' || rawShowHidden === 'true',
+          defaultSourceId: parseOptionalPreference(rawDefaultSourceId),
+          defaultPaymentMethod: parseOptionalPreference(rawDefaultPaymentMethod),
         };
       });
+    },
+
+    async setShowHiddenSources(show: boolean): Promise<boolean> {
+      const timestamp = new Date().toISOString();
+      await client.transaction(async (session) => {
+        await upsertAppSetting(
+          session,
+          KEY_SHOW_HIDDEN_SOURCES,
+          show ? '1' : '0',
+          timestamp,
+        );
+      });
+      return show;
+    },
+
+    async setDefaultSourceId(sourceId: string | null): Promise<string | null> {
+      const normalized = sourceId && sourceId.trim() ? sourceId.trim() : null;
+      const timestamp = new Date().toISOString();
+      await client.transaction(async (session) => {
+        await upsertAppSetting(
+          session,
+          KEY_DEFAULT_SOURCE_ID,
+          normalized ?? '',
+          timestamp,
+        );
+      });
+      return normalized;
+    },
+
+    async setDefaultPaymentMethod(method: string | null): Promise<string | null> {
+      const normalized = method && method.trim() ? method.trim() : null;
+      const timestamp = new Date().toISOString();
+      await client.transaction(async (session) => {
+        await upsertAppSetting(
+          session,
+          KEY_DEFAULT_PAYMENT_METHOD,
+          normalized ?? '',
+          timestamp,
+        );
+      });
+      return normalized;
     },
 
     async setTheme(theme: ThemePreference): Promise<ThemePreference> {

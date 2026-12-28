@@ -30,15 +30,18 @@ function severityColorKey(
   return 'primary';
 }
 
-function categoryIcon(category: NotificationCentreItem['category']): AppIconName {
-  if (category === 'shortfall') return 'bank';
-  if (category === 'reminders') return 'bell';
+function categoryIcon(item: NotificationCentreItem): AppIconName {
+  if (item.category === 'shortfall') return 'bank';
+  if (item.category === 'reminders') return 'bell';
+  if (item.kind === 'personal') {
+    return item.direction === 'collect' ? 'income' : 'expense';
+  }
   return 'calendar';
 }
 
 /**
  * Draggable bottom drawer summarizing local source shortfalls, upcoming/overdue
- * EMIs, and reminder permission state.
+ * EMIs, personal reminders, and reminder permission state.
  */
 export function NotificationCentreModal({
   visible,
@@ -62,7 +65,13 @@ export function NotificationCentreModal({
       return `Short by ${formatAmount(item.amountMinor, item.currencyCode)} · Tracked ${formatAmount(item.trackedMinor, item.currencyCode)} vs ${formatAmount(item.committedMinor, item.currencyCode)} (${horizon}d)`;
     }
     if (item.category === 'reminders') {
-      return 'Enable notification permission in Settings for scheduled EMI and shortfall alerts.';
+      return 'Enable notification permission in Settings for scheduled reminders and shortfall alerts.';
+    }
+    if (item.kind === 'personal' && item.dueDate) {
+      if (item.amountMinor !== undefined && item.currencyCode) {
+        return `${formatAmount(item.amountMinor, item.currencyCode)} · Due ${formatYyyyMmDdMedium(item.dueDate)}`;
+      }
+      return `Due ${formatYyyyMmDdMedium(item.dueDate)}`;
     }
     if (item.dueDate && item.amountMinor !== undefined && item.currencyCode) {
       const sourceText = item.sourceName ? ` · ${item.sourceName}` : '';
@@ -99,7 +108,7 @@ export function NotificationCentreModal({
               type="small"
               themeColor="textSecondary"
               style={styles.emptyDescription}>
-              No overdue EMIs, upcoming instalments, or source shortfalls right now.
+              No overdue EMIs, reminders, upcoming items, or source shortfalls right now.
             </ThemedText>
           </View>
         ) : (
@@ -127,7 +136,7 @@ export function NotificationCentreModal({
                       pressed && { backgroundColor: theme.backgroundElement },
                     ]}>
                     <IconBadge
-                      name={categoryIcon(item.category)}
+                      name={categoryIcon(item)}
                       colorKey={colorKey}
                       backgroundKey={
                         colorKey === 'primary'
@@ -195,7 +204,7 @@ export function NotificationCentreModal({
               type="label"
               themeColor="textSecondary"
               style={styles.footerNote}>
-              Based on local balances and EMI schedules stored on this device.
+              Based on local balances, EMIs, and reminders stored on this device.
             </ThemedText>
           </>
         )}

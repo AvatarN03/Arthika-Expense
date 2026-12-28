@@ -33,10 +33,22 @@ export function LockScreen({
   const [error, setError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isBiometricPending, setIsBiometricPending] = useState(false);
+  const biometricStartedAtRef = useRef<number>(0);
   const hasAutoPromptedRef = useRef(false);
+  const autoPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleBiometricUnlock = useCallback(async () => {
-    if (!onUnlockWithBiometrics || isBiometricPending || isVerifying) return;
+    if (!onUnlockWithBiometrics || isVerifying) return;
+    if (autoPromptTimerRef.current) {
+      clearTimeout(autoPromptTimerRef.current);
+      autoPromptTimerRef.current = null;
+    }
+    const now = Date.now();
+    // Debounce accidental double-taps, but never leave the button permanently unclickable
+    // if Android silently drops or stalls a previous biometric prompt.
+    if (isBiometricPending && now - biometricStartedAtRef.current < 900) return;
+
+    biometricStartedAtRef.current = now;
     setIsBiometricPending(true);
     setError(null);
     try {
@@ -54,7 +66,17 @@ export function LockScreen({
       return;
     }
     hasAutoPromptedRef.current = true;
-    void handleBiometricUnlock();
+    // Slight delay lets Android finish attaching the window before launching the biometric dialog.
+    autoPromptTimerRef.current = setTimeout(() => {
+      autoPromptTimerRef.current = null;
+      void handleBiometricUnlock();
+    }, 220);
+    return () => {
+      if (autoPromptTimerRef.current) {
+        clearTimeout(autoPromptTimerRef.current);
+        autoPromptTimerRef.current = null;
+      }
+    };
   }, [biometricsAvailable, onUnlockWithBiometrics, handleBiometricUnlock]);
 
   async function handleComplete(candidate: string) {
@@ -158,7 +180,7 @@ export function LockScreen({
                     }
                   : undefined
               }
-              biometricDisabled={isBiometricPending || isVerifying}
+              biometricDisabled={isVerifying}
             />
           </View>
         </ScrollView>

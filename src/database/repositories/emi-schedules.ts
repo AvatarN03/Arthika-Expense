@@ -39,7 +39,10 @@ export type CreateEmiSchedule = {
 };
 
 export type UpdateEmiSchedule = Partial<
-  Pick<EmiSchedule, "name" | "amountMinor" | "notes" | "totalOccurrences">
+  Pick<
+    EmiSchedule,
+    "name" | "amountMinor" | "notes" | "totalOccurrences" | "sourceId"
+  >
 >;
 
 type EmiRow = {
@@ -240,14 +243,35 @@ export function createEmiScheduleRepository(client: DatabaseClient) {
           input.notes !== undefined
             ? normalizeOptionalText(input.notes, "Notes")
             : existing.notes;
+        let sourceId = existing.sourceId;
+        if (input.sourceId !== undefined && input.sourceId !== existing.sourceId) {
+          const nextSourceId = normalizeRequiredText(input.sourceId, "Source ID");
+          const source = await session.getFirstAsync<{
+            id: string;
+            currency_code: string;
+          }>(
+            "SELECT id, currency_code FROM money_sources WHERE id = ? AND is_archived = 0",
+            nextSourceId,
+          );
+          if (!source) {
+            throw new Error("The selected money source is unavailable.");
+          }
+          if (source.currency_code !== existing.currencyCode) {
+            throw new Error(
+              `Choose an active ${existing.currencyCode} source for this EMI.`,
+            );
+          }
+          sourceId = nextSourceId;
+        }
 
         const timestamp = new Date().toISOString();
         await session.runAsync(
           `UPDATE emi_schedules
-             SET name = ?, amount_minor = ?, total_occurrences = ?, notes = ?, updated_at = ?
+             SET name = ?, amount_minor = ?, source_id = ?, total_occurrences = ?, notes = ?, updated_at = ?
            WHERE id = ?`,
           name,
           amountMinor,
+          sourceId,
           totalOccurrences,
           notes,
           timestamp,

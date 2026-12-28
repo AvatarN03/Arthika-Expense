@@ -53,7 +53,7 @@ export function AddIncomeForm({
 }: AddIncomeFormProps) {
   const theme = useTheme();
   const { showToast } = useToast();
-  const { defaultCurrency } = useAppPreferences();
+  const { defaultCurrency, defaultSourceId } = useAppPreferences();
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const incomeCategoryRepository = useMemo(
@@ -84,7 +84,13 @@ export function AddIncomeForm({
         if (!active) return;
         setSources(list);
         setSourcesError(null);
-        setSourceId((current) => current ?? list[0]?.id ?? null);
+        setSourceId((current) => {
+          if (current) return current;
+          if (defaultSourceId && list.some((s) => s.id === defaultSourceId)) {
+            return defaultSourceId;
+          }
+          return list[0]?.id ?? null;
+        });
         if (loadedCategories.length > 0) {
           setIncomeCategories(loadedCategories);
           setCategory((current) =>
@@ -101,7 +107,7 @@ export function AddIncomeForm({
     return () => {
       active = false;
     };
-  }, [sourceRepository, incomeCategoryRepository]);
+  }, [sourceRepository, incomeCategoryRepository, defaultSourceId]);
 
   const selectedSource = sources.find((s) => s.id === sourceId) ?? null;
   const activeCurrency = selectedSource?.currencyCode ?? defaultCurrency;

@@ -9,7 +9,7 @@
 ## Download & Install (Android APK)
 
 - **Latest release:** [Download ARTHIKA APK (GitHub Releases)](https://github.com/AvatarN03/Arthika-Expense/releases/latest)
-- **Current version:** `v1.3.0` (`android.versionCode: 3`, `com.arthika.expense`)
+- **Current version:** `v1.3.1` (`android.versionCode: 4`, `com.arthika.expense`)
 - **SQLite schema version:** `12` (`SUPPORTED_BACKUP_SCHEMA_VERSION = 12`)
 
 ### How to install

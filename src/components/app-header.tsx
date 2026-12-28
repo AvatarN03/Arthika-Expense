@@ -26,6 +26,10 @@ import {
   type ReminderPreferences,
 } from '@/database/repositories/reminder-preferences';
 import {
+  createReminderRepository,
+  type PersonalReminder,
+} from '@/database/repositories/reminders';
+import {
   createTransactionRepository,
   type EmiPayment,
   type TransactionLedgerEntry,
@@ -48,6 +52,7 @@ export function AppHeader() {
   const transactionRepository = useMemo(() => createTransactionRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const preferencesRepository = useMemo(() => createReminderPreferencesRepository(client), [client]);
+  const reminderRepository = useMemo(() => createReminderRepository(client), [client]);
   const dismissedRepository = useMemo(
     () => createDismissedNotificationsRepository(client),
     [client],
@@ -56,6 +61,7 @@ export function AppHeader() {
   const [sources, setSources] = useState<MoneySource[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [activeSchedules, setActiveSchedules] = useState<EmiSchedule[]>([]);
+  const [openReminders, setOpenReminders] = useState<PersonalReminder[]>([]);
   const [emiPayments, setEmiPayments] = useState<EmiPayment[]>([]);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(DEFAULT_REMINDER_PREFERENCES);
   const [notificationStatus, setNotificationStatus] = useState<NotificationPermissionState | null>(null);
@@ -70,16 +76,18 @@ export function AppHeader() {
         sourceRepository.list(),
         transactionRepository.listLedgerEntries(),
         emiRepository.list({ status: 'active' }),
+        reminderRepository.list({ status: 'open' }),
         transactionRepository.listAllEmiPayments(),
         preferencesRepository.get(),
         dismissedRepository.list(),
         notificationService.getPermissionStatus().catch(() => 'unsupported' as const),
       ])
-        .then(([sourceList, entries, schedules, payments, prefs, dismissedIds, permission]) => {
+        .then(([sourceList, entries, schedules, reminders, payments, prefs, dismissedIds, permission]) => {
           if (isCancelled?.()) return;
           setSources(sourceList);
           setLedgerEntries(entries);
           setActiveSchedules(schedules);
+          setOpenReminders(reminders);
           setEmiPayments(payments);
           setReminderPrefs(prefs);
           setDismissedNotificationIds(new Set(dismissedIds));
@@ -93,6 +101,7 @@ export function AppHeader() {
       sourceRepository,
       transactionRepository,
       emiRepository,
+      reminderRepository,
       preferencesRepository,
       dismissedRepository,
     ],
@@ -113,6 +122,7 @@ export function AppHeader() {
     () =>
       buildNotificationCentreItems({
         schedules: activeSchedules,
+        reminders: openReminders,
         sources,
         ledgerEntries,
         paidOccurrences: paidKeys,
@@ -122,6 +132,7 @@ export function AppHeader() {
       }).filter((item) => !dismissedNotificationIds.has(item.id)),
     [
       activeSchedules,
+      openReminders,
       sources,
       ledgerEntries,
       paidKeys,

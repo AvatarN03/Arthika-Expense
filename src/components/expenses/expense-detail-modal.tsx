@@ -550,7 +550,9 @@ export function ExpenseDetailModal({
         title={`Void ${typeLabel.toLowerCase()}?`}
         message={
           transaction
-            ? `Cancel "${transaction.description ?? typeLabel}" (${amountLabel})?\n\nA reversing entry will be created to restore your balance. Both records remain in your history.`
+            ? transaction.type === 'transfer'
+              ? `Cancel "${transaction.description ?? typeLabel}" (${amountLabel})?\n\nBoth sides of this transfer will be voided and reversed to restore both source balances. History stays preserved.`
+              : `Cancel "${transaction.description ?? typeLabel}" (${amountLabel})?\n\nA reversing entry will be created to restore your balance. Both records remain in your history.`
             : ''
         }
         confirmLabel={isVoiding ? 'Voiding…' : 'Void'}

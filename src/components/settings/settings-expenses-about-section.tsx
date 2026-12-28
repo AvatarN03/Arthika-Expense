@@ -9,13 +9,16 @@ import { ThemedText } from '@/components/themed-text';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { SelectDropdown, type SelectOption } from '@/components/ui/select-dropdown';
 import { Spacing } from '@/constants/theme';
 import { DEFAULT_EXPENSE_CATEGORIES } from '@/database/repositories/category-preferences';
 import {
   DEFAULT_INCOME_CATEGORIES,
   MAX_TOTAL_INCOME_CATEGORIES,
 } from '@/database/repositories/income-category-preferences';
+import type { MoneySource } from '@/database/repositories/money-sources';
 import { DEFAULT_PAYMENT_METHODS } from '@/database/repositories/payment-method-preferences';
+import { SOURCE_TYPE_LABELS } from '@/domain/transaction-presentation';
 import { useTheme } from '@/hooks/use-theme';
 
 const MAX_TOTAL_CATEGORIES = 9;
@@ -249,6 +252,93 @@ export function SettingsExpensesSection({
           onAdd={onAddPaymentMethod}
           onRemove={onRemovePaymentMethod}
         />
+      </Card>
+    </View>
+  );
+}
+
+const NONE_DEFAULT_VALUE = '__auto__';
+
+type SettingsDefaultsSectionProps = {
+  sources: readonly MoneySource[];
+  paymentMethods: readonly string[];
+  defaultSourceId: string | null;
+  defaultPaymentMethod: string | null;
+  isSaving?: boolean;
+  onSelectDefaultSource: (sourceId: string | null) => void;
+  onSelectDefaultPaymentMethod: (method: string | null) => void;
+};
+
+/**
+ * Settings section for choosing default money source and payment method
+ * pre-selected in Add Expense, Add Income, and Add EMI forms.
+ */
+export function SettingsDefaultsSection({
+  sources,
+  paymentMethods,
+  defaultSourceId,
+  defaultPaymentMethod,
+  isSaving = false,
+  onSelectDefaultSource,
+  onSelectDefaultPaymentMethod,
+}: SettingsDefaultsSectionProps) {
+  const theme = useTheme();
+  const activeSource = defaultSourceId
+    ? (sources.find((s) => s.id === defaultSourceId) ?? null)
+    : null;
+  const activeMethod =
+    defaultPaymentMethod && paymentMethods.includes(defaultPaymentMethod)
+      ? defaultPaymentMethod
+      : null;
+
+  const sourceOptions: SelectOption[] = [
+    { value: NONE_DEFAULT_VALUE, label: 'Auto (first available source)' },
+    ...sources.map((s) => ({
+      value: s.id,
+      label: s.name,
+      subtitle: `${SOURCE_TYPE_LABELS[s.type]} · ${s.currencyCode}`,
+      icon: s.type,
+    })),
+  ];
+
+  const methodOptions: SelectOption[] = [
+    { value: NONE_DEFAULT_VALUE, label: 'Auto (match source type)' },
+    ...paymentMethods.map((m) => ({ value: m, label: m })),
+  ];
+
+  return (
+    <View style={settingsSharedStyles.section}>
+      <Card style={settingsSharedStyles.group}>
+        <View style={[settingsSharedStyles.prefBlock, { borderTopWidth: 0 }]}>
+          <SelectDropdown
+            label="Default money source"
+            valueLabel={activeSource ? activeSource.name : 'Auto (first available)'}
+            placeholder="Auto (first available)"
+            icon={activeSource?.type ?? 'bank'}
+            selectedValue={activeSource ? activeSource.id : NONE_DEFAULT_VALUE}
+            disabled={isSaving}
+            options={sourceOptions}
+            onSelect={(value) =>
+              onSelectDefaultSource(value === NONE_DEFAULT_VALUE ? null : value)
+            }
+          />
+        </View>
+
+        <View
+          style={[settingsSharedStyles.prefBlock, { borderTopColor: theme.border }]}>
+          <SelectDropdown
+            label="Default payment method"
+            valueLabel={activeMethod ?? 'Auto (match source type)'}
+            placeholder="Auto (match source type)"
+            icon="wallet"
+            selectedValue={activeMethod ?? NONE_DEFAULT_VALUE}
+            disabled={isSaving}
+            options={methodOptions}
+            onSelect={(value) =>
+              onSelectDefaultPaymentMethod(value === NONE_DEFAULT_VALUE ? null : value)
+            }
+          />
+        </View>
       </Card>
     </View>
   );

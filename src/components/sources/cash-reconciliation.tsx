@@ -9,13 +9,21 @@
  * The denomination helper is display-only — only the final total is persisted.
  */
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 
 import { AppIcon } from '@/components/ui/app-icon';
+import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { ModalFormScaffold } from '@/components/ui/modal-sheet';
+import { useToast } from '@/components/ui/toast';
 import { Radii, Spacing } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { createReconciliationRepository } from '@/database/repositories/reconciliations';
@@ -65,6 +73,7 @@ export function CashReconciliation({
   onSaved,
 }: CashReconciliationProps) {
   const theme = useTheme();
+  const { showToast } = useToast();
   const { isPrivacyEnabled, formatAmount, formatSignedAmount } = usePrivacy();
   const client = useDatabase();
   const repository = useMemo(() => createReconciliationRepository(client), [client]);
@@ -128,6 +137,7 @@ export function CashReconciliation({
         reason: reason || null,
       });
       setSaved(true);
+      showToast('Cash count saved.', 'positive');
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save this cash count.');
@@ -137,11 +147,21 @@ export function CashReconciliation({
   }
 
   return (
-    <ModalFormScaffold
+    <BottomDrawerSheet
+      visible
       title="Count your cash"
       subtitle={sourceName}
-      onClose={onClose}
-      closeDisabled={isSaving}>
+      heightPct="74%"
+      maxHeightPct="92%"
+      closeDisabled={isSaving}
+      onClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}>
+        <ScrollView
+          contentContainerStyle={styles.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}>
       {/* ── Tracked balance ── */}
       <Card style={styles.summaryCard}>
         <ThemedText type="small" themeColor="textSecondary">Currently tracked</ThemedText>
@@ -280,11 +300,20 @@ export function CashReconciliation({
         onPress={handleSave}
         disabled={isSaving || saved}
       />
-    </ModalFormScaffold>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </BottomDrawerSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  body: {
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+    paddingBottom: Spacing.five,
+    gap: Spacing.three,
+  },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
   summaryCard: { gap: Spacing.one },

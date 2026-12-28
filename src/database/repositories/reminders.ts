@@ -1,3 +1,4 @@
+import { buildVoidCorrection } from '../../domain/correction';
 import { assertValidYyyyMmDd } from '../../lib/date';
 import {
   assertCurrencyCode,
@@ -249,11 +250,16 @@ export function createReminderRepository(client: DatabaseClient) {
             throw new Error('Add an amount before logging this reminder as a transaction.');
           }
           const sourceId = normalizeRequiredText(options.recordSourceId, 'Source ID');
-          const source = await session.getFirstAsync<{ id: string }>(
-            'SELECT id FROM money_sources WHERE id = ? AND is_archived = 0',
+          const source = await session.getFirstAsync<{ id: string; currency_code: string }>(
+            'SELECT id, currency_code FROM money_sources WHERE id = ? AND is_archived = 0',
             sourceId,
           );
           if (!source) throw new Error('The selected money source is unavailable.');
+          if (source.currency_code !== existing.currency_code) {
+            throw new Error(
+              `Cannot log a ${existing.currency_code} reminder into a ${source.currency_code} source. Choose a ${existing.currency_code} source.`,
+            );
+          }
 
           const txType = existing.direction === 'collect' ? 'income' : 'expense';
           const txDirection = existing.direction === 'collect' ? 'credit' : 'debit';
@@ -299,18 +305,76 @@ export function createReminderRepository(client: DatabaseClient) {
       });
     },
 
-    async reopen(id: string): Promise<PersonalReminder> {
+    async reopen(
+      id: string,
+      options?: { reverseLinkedTransaction?: boolean },
+    ): Promise<PersonalReminder> {
       const normalizedId = normalizeRequiredText(id, 'Reminder ID');
       const timestamp = new Date().toISOString();
       return client.transaction(async (session) => {
-        const result = await session.runAsync(
+        const existing = await session.getFirstAsync<ReminderRow>(
+          `SELECT ${columns} FROM reminders WHERE id = ?`,
+          normalizedId,
+        );
+        if (!existing) throw new Error('Reminder not found.');
+
+        if (options?.reverseLinkedTransaction && existing.settled_transaction_id) {
+          const txRow = await session.getFirstAsync<{
+            id: string;
+            type: 'expense' | 'income' | 'transfer' | 'adjustment';
+            direction: 'debit' | 'credit';
+            amount_minor: number;
+            source_id: string;
+            is_voided: number;
+            description: string | null;
+          }>(
+            `SELECT id, type, direction, amount_minor, source_id, is_voided, description
+             FROM transactions WHERE id = ?`,
+            existing.settled_transaction_id,
+          );
+          if (txRow && txRow.is_voided === 0) {
+            const correction = buildVoidCorrection(
+              {
+                id: txRow.id,
+                type: txRow.type,
+                direction: txRow.direction,
+                amountMinor: txRow.amount_minor,
+                isVoided: false,
+                description: txRow.description,
+              },
+              'Reminder reopened',
+            );
+            await session.runAsync(
+              'UPDATE transactions SET is_voided = 1, updated_at = ? WHERE id = ?',
+              timestamp,
+              txRow.id,
+            );
+            await session.runAsync(
+              `INSERT INTO transactions
+                 (type, direction, amount_minor, source_id, category, description,
+                  payment_method, occurred_at, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              'adjustment',
+              correction.reversalDirection,
+              correction.amountMinor,
+              txRow.source_id,
+              null,
+              `Reversal: ${correction.reason}`,
+              null,
+              timestamp,
+              timestamp,
+              timestamp,
+            );
+          }
+        }
+
+        await session.runAsync(
           `UPDATE reminders
-           SET status = 'open', settled_at = NULL, updated_at = ?
+           SET status = 'open', settled_at = NULL, settled_transaction_id = NULL, updated_at = ?
            WHERE id = ?`,
           timestamp,
           normalizedId,
         );
-        if (result.changes !== 1) throw new Error('Reminder not found.');
         const updated = await session.getFirstAsync<ReminderRow>(
           `SELECT ${columns} FROM reminders WHERE id = ?`,
           normalizedId,

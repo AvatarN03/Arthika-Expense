@@ -13,12 +13,12 @@ type SortMenuModalProps<T extends string> = {
   visible: boolean;
   title: string;
   options: readonly SortMenuOption<T>[];
-  selectedValue: T;
+  selectedValue?: T;
   onSelect: (value: T) => void;
   onClose: () => void;
 };
 
-/** Compact modal menu for choosing list sort order without crowding screen headers. */
+/** Compact modal menu for choosing a list sort order or quick action without crowding headers. */
 export function SortMenuModal<T extends string>({
   visible,
   title,
@@ -56,7 +56,8 @@ export function SortMenuModal<T extends string>({
             <ThemedText type="smallBold">{title}</ThemedText>
           </View>
           {options.map((option, index) => {
-            const selected = selectedValue === option.value;
+            const hasSelection = selectedValue !== undefined;
+            const selected = hasSelection && selectedValue === option.value;
             return (
               <Pressable
                 key={option.value}
@@ -64,8 +65,8 @@ export function SortMenuModal<T extends string>({
                   onSelect(option.value);
                   onClose();
                 }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
+                accessibilityRole={hasSelection ? 'radio' : 'button'}
+                accessibilityState={hasSelection ? { selected } : undefined}
                 style={({ pressed }) => [
                   styles.option,
                   index > 0 && {
@@ -76,7 +77,7 @@ export function SortMenuModal<T extends string>({
                   pressed && !selected && { backgroundColor: theme.backgroundElement },
                 ]}>
                 <ThemedText
-                  type={selected ? 'smallBold' : 'small'}
+                  type={selected || !hasSelection ? 'smallBold' : 'small'}
                   themeColor={selected ? 'primary' : 'text'}>
                   {option.label}
                 </ThemedText>

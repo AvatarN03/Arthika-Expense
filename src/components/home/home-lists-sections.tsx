@@ -18,7 +18,7 @@ import {
   getTransactionTypeTag,
 } from '@/domain/transaction-presentation';
 import { useTheme } from '@/hooks/use-theme';
-import { formatIsoDateShort, formatYyyyMmDdShort } from '@/lib/date';
+import { formatIsoDateShort, formatYyyyMmDdShort, localTodayYyyyMmDd } from '@/lib/date';
 
 export function HomeQuickSetup() {
   const theme = useTheme();
@@ -42,9 +42,9 @@ export function HomeQuickSetup() {
       key: 'emis',
       icon: 'calendar',
       color: 'primary',
-      title: 'Manage EMIs',
-      subtitle: 'Set up recurring instalments and due reminders',
-      onPress: () => router.push('/emis'),
+      title: 'Manage due & reminders',
+      subtitle: 'Track EMIs, bills, and collect / pay reminders',
+      onPress: () => router.push('/due'),
     },
     {
       key: 'settings',
@@ -60,7 +60,7 @@ export function HomeQuickSetup() {
     <View style={styles.section}>
       <SectionHeader
         title="Quick setup"
-        subtitle="Add a source first, or jump straight to EMIs and settings."
+        subtitle="Add a source first, or jump straight to due items and settings."
       />
       <Card style={styles.groupCard}>
         {setupItems.map((item, index) => (
@@ -94,6 +94,7 @@ export function HomeQuickSetup() {
 type HomeUpcomingEmisSectionProps = {
   preview: UpcomingEmiPreviewResult;
   reminders?: readonly PersonalReminder[];
+  totalReminderCount?: number;
   sourceNameById: ReadonlyMap<string, string>;
   horizonEndDate: string;
 };
@@ -101,6 +102,7 @@ type HomeUpcomingEmisSectionProps = {
 export function HomeUpcomingEmisSection({
   preview,
   reminders = [],
+  totalReminderCount,
   sourceNameById,
   horizonEndDate,
 }: HomeUpcomingEmisSectionProps) {
@@ -109,8 +111,13 @@ export function HomeUpcomingEmisSection({
 
   if (preview.items.length === 0 && reminders.length === 0) return null;
 
-  const today = new Date();
-  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const todayStr = localTodayYyyyMmDd();
+  const remainingEmis = Math.max(0, preview.totalCount - preview.items.length);
+  const remainingReminders = Math.max(
+    0,
+    (totalReminderCount ?? reminders.length) - reminders.length,
+  );
+  const remainingTotal = remainingEmis + remainingReminders;
 
   return (
     <View style={styles.section}>
@@ -118,7 +125,7 @@ export function HomeUpcomingEmisSection({
         title="Upcoming"
         accessory={
           <Pressable
-            onPress={() => router.push('/emis')}
+            onPress={() => router.push('/due')}
             accessibilityRole="button"
             accessibilityLabel="View all due items"
             style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}>
@@ -146,7 +153,7 @@ export function HomeUpcomingEmisSection({
           return (
             <Pressable
               key={`rem-${rem.id}`}
-              onPress={() => router.push('/emis')}
+              onPress={() => router.push('/due')}
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.activityCard,
@@ -204,7 +211,7 @@ export function HomeUpcomingEmisSection({
           return (
             <Pressable
               key={`${item.scheduleId}-${item.occurrenceNumber}`}
-              onPress={() => router.push('/emis')}
+              onPress={() => router.push('/due')}
               accessibilityRole="button"
               style={({ pressed }) => [
                 styles.activityCard,
@@ -237,9 +244,9 @@ export function HomeUpcomingEmisSection({
             </Pressable>
           );
         })}
-        {preview.totalCount > preview.items.length && (
+        {remainingTotal > 0 && (
           <ThemedText type="label" themeColor="textSecondary">
-            {`+${preview.totalCount - preview.items.length} more due by ${formatYyyyMmDdShort(horizonEndDate)}`}
+            {`+${remainingTotal} more due by ${formatYyyyMmDdShort(horizonEndDate)}`}
           </ThemedText>
         )}
       </View>

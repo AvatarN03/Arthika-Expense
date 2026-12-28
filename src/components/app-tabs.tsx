@@ -17,18 +17,18 @@ import { createSourceVisibilityRepository } from '@/database/repositories/source
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 
-type PrimaryRouteName = 'index' | 'sources' | 'activity' | 'emis';
+type PrimaryRouteName = 'index' | 'sources' | 'activity' | 'due';
 
 const PRIMARY_TABS: readonly {
   name: PrimaryRouteName;
-  href: '/' | '/sources' | '/activity' | '/emis';
+  href: '/' | '/sources' | '/activity' | '/due';
   label: string;
   icon: AppIconName;
 }[] = [
     { name: 'index', href: '/', label: 'Home', icon: 'home' },
     { name: 'sources', href: '/sources', label: 'Sources', icon: 'bank' },
     { name: 'activity', href: '/activity', label: 'Activity', icon: 'list' },
-    { name: 'emis', href: '/emis', label: 'Due', icon: 'calendar' },
+    { name: 'due', href: '/due', label: 'Due', icon: 'calendar' },
   ];
 
 const SWIPE_DISTANCE_THRESHOLD = 48;
@@ -320,7 +320,7 @@ export default function AppTabs() {
             <Tabs.Screen name="index" options={{ title: 'Home' }} />
             <Tabs.Screen name="sources" options={{ title: 'Sources' }} />
             <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
-            <Tabs.Screen name="emis" options={{ title: 'EMIs' }} />
+            <Tabs.Screen name="due" options={{ title: 'Due' }} />
           </Tabs>
         </View>
       </GestureDetector>

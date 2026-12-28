@@ -78,10 +78,7 @@ import {
   rescheduleEmiSchedule,
 } from '@/services/emi-reminders';
 import { notificationService } from '@/services/notifications';
-import {
-  cancelPersonalReminderNotification,
-  syncPersonalReminders,
-} from '@/services/personal-reminders';
+import { cancelPersonalReminderNotification } from '@/services/personal-reminders';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
 type DueFilter = 'all' | 'emis' | 'collect' | 'pay';
@@ -114,7 +111,7 @@ const EMI_SORT_LABELS: Record<EmiSortOrder, string> = {
   'start-date': 'Date',
 };
 
-export default function EmisScreen() {
+export default function DueScreen() {
   const theme = useTheme();
   const { showToast } = useToast();
   const { hasPin } = useAppLock();
@@ -184,7 +181,7 @@ export default function EmisScreen() {
     (isCancelled?: () => boolean) => {
       return Promise.all([
         emiRepository.list(),
-        sourceRepository.list(),
+        sourceRepository.list({ includeArchived: true }),
         transactionRepository.listAllEmiPayments(),
         transactionRepository.listLedgerEntries(),
         preferencesRepository.get(),
@@ -199,18 +196,15 @@ export default function EmisScreen() {
           setReminderPrefs(prefs);
           setPersonalReminders(reminderList);
           setLoadError(null);
+          const activeSourceList = sourceList.filter((item) => !item.isArchived);
           void syncAllRemindersFromData({
             schedules: emiList,
-            sources: sourceList,
+            sources: activeSourceList,
             ledgerEntries: entries,
             paidOccurrences: payments,
             preferences: prefs,
             redactAmounts: redactReminderAmounts,
-          }).catch(() => {});
-          void syncPersonalReminders({
-            reminders: reminderList,
-            reminderHour: prefs.reminderHour,
-            redactAmounts: redactReminderAmounts,
+            personalReminders: reminderList,
           }).catch(() => {});
         })
         .catch((cause: unknown) => {
@@ -248,8 +242,22 @@ export default function EmisScreen() {
     void loadEmisData().finally(() => setIsRefreshing(false));
   }
 
+  const activeSources = useMemo(
+    () => sources.filter((s) => !s.isArchived),
+    [sources],
+  );
+  const sourceById = useMemo(
+    () => new Map(sources.map((s) => [s.id, s])),
+    [sources],
+  );
   const sourceNameById = useMemo(
-    () => new Map(sources.map((s) => [s.id, s.name])),
+    () =>
+      new Map(
+        sources.map((s) => [
+          s.id,
+          s.isArchived ? `${s.name} (Archived)` : s.name,
+        ]),
+      ),
     [sources],
   );
 
@@ -313,7 +321,7 @@ export default function EmisScreen() {
         endDate: horizon,
       });
 
-      const balances = calculateBalancesForSources(sources, ledgerEntries);
+      const balances = calculateBalancesForSources(activeSources, ledgerEntries);
 
       return {
         activeRows: active,
@@ -325,7 +333,7 @@ export default function EmisScreen() {
         ),
         shortfalls: calculateSourceShortfalls(balances.sources, commitments),
       };
-    }, [schedules, paidKeys, sources, ledgerEntries]);
+    }, [schedules, paidKeys, activeSources, ledgerEntries]);
 
   const visibleSchedules = useMemo(() => {
     const base = schedules.filter((s) => showCompleted || s.status !== 'completed');
@@ -542,12 +550,20 @@ export default function EmisScreen() {
 
   async function handleConfirmReopenReminder() {
     if (!reopenReminderTarget || isReopeningReminder) return;
+    const hadTransaction = reopenReminderTarget.settledTransactionId !== null;
     setIsReopeningReminder(true);
     setActionError(null);
     try {
-      await reminderRepository.reopen(reopenReminderTarget.id);
+      await reminderRepository.reopen(reopenReminderTarget.id, {
+        reverseLinkedTransaction: hadTransaction,
+      });
       setReopenReminderTarget(null);
-      showToast('Reminder reopened.', 'info');
+      showToast(
+        hadTransaction
+          ? 'Reminder reopened and transaction reversed.'
+          : 'Reminder reopened.',
+        'info',
+      );
       notifyDataChanged();
       await refresh();
     } catch (cause) {
@@ -983,17 +999,40 @@ export default function EmisScreen() {
 
       <ConfirmDialog
         visible={confirmPayTarget !== null}
-        title="Mark EMI as paid?"
+        title={
+          confirmPayTarget &&
+          sourceById.get(confirmPayTarget.schedule.sourceId)?.isArchived
+            ? 'Source is archived'
+            : 'Mark EMI as paid?'
+        }
         message={
           confirmPayTarget
-            ? `Record ${formatAmount(confirmPayTarget.schedule.amountMinor, confirmPayTarget.schedule.currencyCode)} from ${sourceNameById.get(confirmPayTarget.schedule.sourceId) ?? 'your source'} for "${confirmPayTarget.schedule.name}"?`
+            ? sourceById.get(confirmPayTarget.schedule.sourceId)?.isArchived
+              ? `"${sourceById.get(confirmPayTarget.schedule.sourceId)?.name ?? 'This source'}" is archived. Reassign "${confirmPayTarget.schedule.name}" to an active source in Edit EMI before marking it paid.`
+              : `Record ${formatAmount(confirmPayTarget.schedule.amountMinor, confirmPayTarget.schedule.currencyCode)} from ${sourceNameById.get(confirmPayTarget.schedule.sourceId) ?? 'your source'} for "${confirmPayTarget.schedule.name}"?`
             : ''
         }
-        confirmLabel={isPaying ? 'Marking…' : 'Mark paid'}
+        confirmLabel={
+          confirmPayTarget &&
+          sourceById.get(confirmPayTarget.schedule.sourceId)?.isArchived
+            ? 'Edit EMI'
+            : isPaying
+              ? 'Marking…'
+              : 'Mark paid'
+        }
         confirmVariant="primary"
         busy={isPaying}
         onCancel={() => setConfirmPayTarget(null)}
         onConfirm={() => {
+          if (
+            confirmPayTarget &&
+            sourceById.get(confirmPayTarget.schedule.sourceId)?.isArchived
+          ) {
+            const scheduleId = confirmPayTarget.schedule.id;
+            setConfirmPayTarget(null);
+            setEditTargetId(scheduleId);
+            return;
+          }
           void handleConfirmPay();
         }}
       />
@@ -1083,7 +1122,6 @@ export default function EmisScreen() {
         visible={isAddMenuVisible}
         title="Add to Due"
         options={ADD_MENU_OPTIONS}
-        selectedValue="reminder"
         onSelect={(choice) => {
           if (choice === 'reminder') {
             setEditingReminder(null);
@@ -1111,7 +1149,7 @@ export default function EmisScreen() {
       <SettleReminderModal
         key={settleTarget?.id ?? 'none'}
         reminder={settleTarget}
-        sources={sources}
+        sources={activeSources}
         isBusy={isSettlingReminder}
         onClose={() => setSettleTarget(null)}
         onConfirm={handleConfirmSettleReminder}
@@ -1122,10 +1160,20 @@ export default function EmisScreen() {
         title="Reopen reminder?"
         message={
           reopenReminderTarget
-            ? `Move "${reopenReminderTarget.title}" back to open reminders?`
+            ? reopenReminderTarget.settledTransactionId
+              ? `Move "${reopenReminderTarget.title}" back to open reminders?\n\nThe transaction logged when you settled it will be voided and reversed in Activity so your balance stays accurate.`
+              : `Move "${reopenReminderTarget.title}" back to open reminders?`
             : ''
         }
-        confirmLabel={isReopeningReminder ? 'Reopening…' : 'Reopen'}
+        confirmLabel={
+          reopenReminderTarget?.settledTransactionId
+            ? isReopeningReminder
+              ? 'Reopening…'
+              : 'Reopen & reverse'
+            : isReopeningReminder
+              ? 'Reopening…'
+              : 'Reopen'
+        }
         confirmVariant="primary"
         busy={isReopeningReminder}
         onCancel={() => setReopenReminderTarget(null)}
@@ -1161,7 +1209,7 @@ export default function EmisScreen() {
 
       {isAddVisible && (
         <AddEmiForm
-          sources={sources}
+          sources={activeSources}
           onClose={() => setAddVisible(false)}
           onSave={handleCreate}
         />
@@ -1170,6 +1218,7 @@ export default function EmisScreen() {
       {editTarget && (
         <EditEmi
           schedule={editTarget}
+          sources={activeSources}
           onClose={() => setEditTargetId(null)}
           onSaved={(updated) => {
             setEditTargetId(null);

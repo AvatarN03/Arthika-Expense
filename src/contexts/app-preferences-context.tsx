@@ -29,12 +29,18 @@ export type AppPreferencesContextValue = {
   resolvedColorScheme: ResolvedColorScheme;
   defaultCurrency: string;
   homeSnapshotTimeline: HomeSnapshotTimeline;
+  showHiddenSources: boolean;
+  defaultSourceId: string | null;
+  defaultPaymentMethod: string | null;
   dataRevision: number;
   isHydrated: boolean;
   preferencesError: string | null;
   setThemePreference: (theme: ThemePreference) => Promise<ThemePreference>;
   setDefaultCurrency: (currencyCode: string) => Promise<string>;
   setHomeSnapshotTimeline: (timeline: HomeSnapshotTimeline) => Promise<HomeSnapshotTimeline>;
+  setShowHiddenSources: (show: boolean) => Promise<boolean>;
+  setDefaultSourceId: (sourceId: string | null) => Promise<string | null>;
+  setDefaultPaymentMethod: (method: string | null) => Promise<string | null>;
   refreshPreferences: () => Promise<DisplayPreferences>;
   notifyDataChanged: () => void;
 };
@@ -194,6 +200,104 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
     [repository],
   );
 
+  const setShowHiddenSources = useCallback(
+    async (show: boolean): Promise<boolean> => {
+      const previous = prefsRef.current;
+      const writeSeq = ++writeSeqRef.current;
+      hasUserChangedRef.current = true;
+      const optimistic: DisplayPreferences = { ...previous, showHiddenSources: show };
+      prefsRef.current = optimistic;
+      setPreferences(optimistic);
+      setPreferencesError(null);
+      try {
+        const persisted = await repository.setShowHiddenSources(show);
+        if (writeSeqRef.current === writeSeq) {
+          const updated: DisplayPreferences = { ...prefsRef.current, showHiddenSources: persisted };
+          prefsRef.current = updated;
+          setPreferences(updated);
+        }
+        return persisted;
+      } catch (cause: unknown) {
+        if (writeSeqRef.current === writeSeq) {
+          prefsRef.current = previous;
+          setPreferences(previous);
+        }
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to save source visibility preference.';
+        setPreferencesError(message);
+        throw new Error(message);
+      }
+    },
+    [repository],
+  );
+
+  const setDefaultSourceId = useCallback(
+    async (sourceId: string | null): Promise<string | null> => {
+      const normalized = sourceId && sourceId.trim() ? sourceId.trim() : null;
+      const previous = prefsRef.current;
+      const writeSeq = ++writeSeqRef.current;
+      hasUserChangedRef.current = true;
+      const optimistic: DisplayPreferences = { ...previous, defaultSourceId: normalized };
+      prefsRef.current = optimistic;
+      setPreferences(optimistic);
+      setPreferencesError(null);
+      try {
+        const persisted = await repository.setDefaultSourceId(normalized);
+        if (writeSeqRef.current === writeSeq) {
+          const updated: DisplayPreferences = { ...prefsRef.current, defaultSourceId: persisted };
+          prefsRef.current = updated;
+          setPreferences(updated);
+        }
+        return persisted;
+      } catch (cause: unknown) {
+        if (writeSeqRef.current === writeSeq) {
+          prefsRef.current = previous;
+          setPreferences(previous);
+        }
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to save default money source.';
+        setPreferencesError(message);
+        throw new Error(message);
+      }
+    },
+    [repository],
+  );
+
+  const setDefaultPaymentMethod = useCallback(
+    async (method: string | null): Promise<string | null> => {
+      const normalized = method && method.trim() ? method.trim() : null;
+      const previous = prefsRef.current;
+      const writeSeq = ++writeSeqRef.current;
+      hasUserChangedRef.current = true;
+      const optimistic: DisplayPreferences = { ...previous, defaultPaymentMethod: normalized };
+      prefsRef.current = optimistic;
+      setPreferences(optimistic);
+      setPreferencesError(null);
+      try {
+        const persisted = await repository.setDefaultPaymentMethod(normalized);
+        if (writeSeqRef.current === writeSeq) {
+          const updated: DisplayPreferences = {
+            ...prefsRef.current,
+            defaultPaymentMethod: persisted,
+          };
+          prefsRef.current = updated;
+          setPreferences(updated);
+        }
+        return persisted;
+      } catch (cause: unknown) {
+        if (writeSeqRef.current === writeSeq) {
+          prefsRef.current = previous;
+          setPreferences(previous);
+        }
+        const message =
+          cause instanceof Error ? cause.message : 'Unable to save default payment method.';
+        setPreferencesError(message);
+        throw new Error(message);
+      }
+    },
+    [repository],
+  );
+
   const refreshPreferences = useCallback(async (): Promise<DisplayPreferences> => {
     const readSeq = ++writeSeqRef.current;
     hasUserChangedRef.current = true;
@@ -230,12 +334,18 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
       resolvedColorScheme,
       defaultCurrency: preferences.defaultCurrency,
       homeSnapshotTimeline: preferences.homeSnapshotTimeline,
+      showHiddenSources: preferences.showHiddenSources,
+      defaultSourceId: preferences.defaultSourceId,
+      defaultPaymentMethod: preferences.defaultPaymentMethod,
       dataRevision,
       isHydrated,
       preferencesError,
       setThemePreference,
       setDefaultCurrency,
       setHomeSnapshotTimeline,
+      setShowHiddenSources,
+      setDefaultSourceId,
+      setDefaultPaymentMethod,
       refreshPreferences,
       notifyDataChanged,
     }),
@@ -248,6 +358,9 @@ export function AppPreferencesProvider({ children }: { children: ReactNode }) {
       setThemePreference,
       setDefaultCurrency,
       setHomeSnapshotTimeline,
+      setShowHiddenSources,
+      setDefaultSourceId,
+      setDefaultPaymentMethod,
       refreshPreferences,
       notifyDataChanged,
     ],

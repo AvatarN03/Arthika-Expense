@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
@@ -20,49 +21,51 @@ type DonutChartProps = {
   onPressSegment?: (segment: BreakdownSegment) => void;
 };
 
-type ArcSlice = {
+type RingSegment = {
   key: string;
-  startDeg: number;
-  sweepDeg: number;
+  dashArray: string;
+  dashOffset: number;
   color: string;
 };
 
-function buildArcSlices(
+function buildRingSegments(
   segments: readonly BreakdownSegment[],
   palette: readonly string[],
-): ArcSlice[] {
-  const total = segments.reduce((sum, s) => sum + Math.max(0, s.valueMinor), 0);
+  circumference: number,
+): RingSegment[] {
+  const positive = segments.filter((s) => s.valueMinor > 0);
+  const total = positive.reduce((sum, s) => sum + s.valueMinor, 0);
   if (total <= 0) return [];
 
-  const slices: ArcSlice[] = [];
-  let cursorDeg = 0;
+  const result: RingSegment[] = [];
+  let cumulativeFraction = 0;
 
-  for (const segment of segments) {
-    if (segment.valueMinor <= 0) continue;
-    const rawSweep = (segment.valueMinor / total) * 360;
-    const color = palette[segment.colorIndex % palette.length];
-    let remaining = rawSweep;
-    let part = 0;
-    // Split arcs larger than 180deg into two <=180deg clipped semicircles.
-    while (remaining > 0.01) {
-      const sweep = Math.min(180, remaining);
-      slices.push({
-        key: `${segment.id}-${part}`,
-        startDeg: cursorDeg,
-        sweepDeg: sweep,
-        color,
-      });
-      cursorDeg += sweep;
-      remaining -= sweep;
-      part += 1;
-    }
+  for (let i = 0; i < positive.length; i += 1) {
+    const segment = positive[i];
+    const isLast = i === positive.length - 1;
+    const fraction = isLast
+      ? Math.max(0, 1 - cumulativeFraction)
+      : segment.valueMinor / total;
+    // Slight 0.5px overlap between adjacent slices prevents hairline anti-aliasing seams on Android.
+    const arcLen =
+      positive.length === 1
+        ? circumference
+        : Math.min(circumference, fraction * circumference + 0.5);
+    const offset = -cumulativeFraction * circumference;
+    result.push({
+      key: segment.id,
+      dashArray: `${arcLen} ${circumference}`,
+      dashOffset: offset,
+      color: palette[segment.colorIndex % palette.length],
+    });
+    cumulativeFraction += fraction;
   }
-  return slices;
+  return result;
 }
 
 /**
- * Pure React Native circular donut chart (zero native SVG dependencies) with
- * center total readout and color-keyed legend.
+ * Circular SVG donut chart with exact circumference math so slices always close
+ * a complete 360° ring cleanly across Android, iOS, and web.
  */
 export function DonutChart({
   title,
@@ -80,8 +83,10 @@ export function DonutChart({
   const { isPrivacyEnabled, formatCompactAmount } = usePrivacy();
   const palette = ChartSeriesColors[scheme];
   const half = size / 2;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
   const innerSize = size - strokeWidth * 2;
-  const slices = buildArcSlices(segments, palette);
+  const ringSegments = buildRingSegments(segments, palette, circumference);
 
   if (segments.length === 0 || totalMinor <= 0) {
     return null;
@@ -100,62 +105,32 @@ export function DonutChart({
 
       <View style={styles.content}>
         <View style={[styles.ringWrap, { width: size, height: size }]}>
-          <View
-            style={[
-              styles.trackRing,
-              {
-                width: size,
-                height: size,
-                borderRadius: half,
-                backgroundColor: theme.backgroundElement,
-              },
-            ]}
-          />
-
-          {slices.map((slice) => (
-            <View
-              key={slice.key}
-              pointerEvents="none"
-              style={[
-                styles.clipHalf,
-                {
-                  width: size,
-                  height: size,
-                  transform: [{ rotate: `${slice.startDeg}deg` }],
-                },
-              ]}>
-              <View
-                style={[
-                  styles.rightHalfWindow,
-                  { left: half, width: half, height: size },
-                ]}>
-                <View
-                  style={[
-                    styles.innerRotate,
-                    {
-                      left: -half,
-                      width: size,
-                      height: size,
-                      transform: [{ rotate: `${slice.sweepDeg - 180}deg` }],
-                    },
-                  ]}>
-                  <View
-                    style={[
-                      styles.semicircleFill,
-                      {
-                        left: 0,
-                        width: half,
-                        height: size,
-                        borderTopLeftRadius: half,
-                        borderBottomLeftRadius: half,
-                        backgroundColor: slice.color,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-            </View>
-          ))}
+          <Svg width={size} height={size} style={styles.svgRing}>
+            <Circle
+              cx={half}
+              cy={half}
+              r={radius}
+              stroke={theme.backgroundElement}
+              strokeWidth={strokeWidth}
+              fill="none"
+            />
+            {ringSegments.map((slice) => (
+              <Circle
+                key={slice.key}
+                cx={half}
+                cy={half}
+                r={radius}
+                stroke={slice.color}
+                strokeWidth={strokeWidth}
+                strokeDasharray={slice.dashArray}
+                strokeDashoffset={slice.dashOffset}
+                strokeLinecap="butt"
+                rotation={-90}
+                origin={`${half}, ${half}`}
+                fill="none"
+              />
+            ))}
+          </Svg>
 
           <View
             style={[
@@ -246,26 +221,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0,
   },
-  trackRing: {
-    position: 'absolute',
-  },
-  clipHalf: {
+  svgRing: {
     position: 'absolute',
     top: 0,
     left: 0,
-  },
-  rightHalfWindow: {
-    position: 'absolute',
-    top: 0,
-    overflow: 'hidden',
-  },
-  innerRotate: {
-    position: 'absolute',
-    top: 0,
-  },
-  semicircleFill: {
-    position: 'absolute',
-    top: 0,
   },
   centerHole: {
     position: 'absolute',

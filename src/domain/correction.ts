@@ -41,11 +41,12 @@ function normalizeReason(value: string | null | undefined): string {
 export function buildVoidCorrection(
   original: VoidableTransaction,
   reason?: string | null,
+  options?: { allowTransferLeg?: boolean },
 ): VoidCorrection {
   if (original.isVoided) {
     throw new Error('This transaction is already voided.');
   }
-  if (original.type === 'transfer') {
+  if (original.type === 'transfer' && !options?.allowTransferLeg) {
     throw new Error('Transfer correction is not supported yet.');
   }
   if (!Number.isSafeInteger(original.amountMinor) || original.amountMinor <= 0) {

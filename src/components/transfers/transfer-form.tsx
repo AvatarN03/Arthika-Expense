@@ -85,8 +85,12 @@ export function TransferForm({
             initialFromId && list.some((s) => s.id === initialFromId)
               ? initialFromId
               : list[0].id;
+          const fromCurrency = list.find((s) => s.id === preferredFrom)?.currencyCode;
           setFromId((current) => current ?? preferredFrom);
-          const fallbackTo = list.find((s) => s.id !== preferredFrom)?.id ?? null;
+          const fallbackTo =
+            list.find((s) => s.id !== preferredFrom && s.currencyCode === fromCurrency)?.id ??
+            list.find((s) => s.id !== preferredFrom)?.id ??
+            null;
           setToId((current) => current ?? fallbackTo);
         }
       })
@@ -111,7 +115,7 @@ export function TransferForm({
     return {
       value: item.id,
       label: item.name,
-      subtitle: SOURCE_TYPE_LABELS[item.type],
+      subtitle: `${SOURCE_TYPE_LABELS[item.type]} · ${item.currencyCode}`,
       trailing: isPrivacyEnabled ? undefined : formatAmount(bal, item.currencyCode),
       icon: item.type,
     };
@@ -145,6 +149,14 @@ export function TransferForm({
     }
     if (fromId === toId) {
       setError('Source and destination must be different.');
+      return;
+    }
+    const fromSource = sources.find((s) => s.id === fromId);
+    const toSource = sources.find((s) => s.id === toId);
+    if (fromSource && toSource && fromSource.currencyCode !== toSource.currencyCode) {
+      setError(
+        `Different currencies (${fromSource.currencyCode} → ${toSource.currencyCode}). Exchange-rate conversion is required before transferring across currencies.`,
+      );
       return;
     }
 
@@ -189,6 +201,9 @@ export function TransferForm({
 
   const selectedFrom = sources.find((s) => s.id === fromId) ?? null;
   const selectedTo = sources.find((s) => s.id === toId) ?? null;
+  const hasCurrencyMismatch = Boolean(
+    selectedFrom && selectedTo && selectedFrom.currencyCode !== selectedTo.currencyCode,
+  );
   const currencySymbol = getCurrencySymbol(selectedFrom?.currencyCode ?? defaultCurrency);
   const selectedBalanceMinor = selectedFrom
     ? (balanceById.get(selectedFrom.id) ?? selectedFrom.openingBalanceMinor)
@@ -314,6 +329,12 @@ export function TransferForm({
           </View>
         )}
 
+        {hasCurrencyMismatch && selectedFrom && selectedTo && (
+          <LowBalanceBanner
+            message={`Cross-currency transfer (${selectedFrom.currencyCode} → ${selectedTo.currencyCode}) is paused until an exchange-rate source is connected. Choose two ${selectedFrom.currencyCode} sources, or turn on internet once currency conversion is enabled.`}
+          />
+        )}
+
         <View style={styles.fieldGroup}>
           <ThemedText type="label" themeColor="textSecondary">
             Note (optional)
@@ -342,7 +363,14 @@ export function TransferForm({
             onPress={() => {
               void handleSave();
             }}
-            disabled={isSaving || sources.length < 2 || !fromId || !toId || fromId === toId}
+            disabled={
+              isSaving ||
+              sources.length < 2 ||
+              !fromId ||
+              !toId ||
+              fromId === toId ||
+              hasCurrencyMismatch
+            }
           />
         </View>
       </ScrollView>

@@ -11,6 +11,7 @@ import {
 import { BottomDrawerSheet } from '@/components/ui/bottom-drawer-sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SelectDropdown, type SelectOption } from '@/components/ui/select-dropdown';
 import { useToast } from '@/components/ui/toast';
 import { FontFamilies, Radii, Spacing } from '@/constants/theme';
 import { usePrivacy } from '@/contexts/privacy-context';
@@ -20,6 +21,7 @@ import {
   type EmiSchedule,
   type UpdateEmiSchedule,
 } from '@/database/repositories/emi-schedules';
+import type { MoneySource } from '@/database/repositories/money-sources';
 import { EMI_FREQUENCY_LABELS } from '@/domain/transaction-presentation';
 import { useTheme } from '@/hooks/use-theme';
 import { formatYyyyMmDdCompact } from '@/lib/date';
@@ -33,15 +35,16 @@ import { ThemedText } from '../themed-text';
 
 type EditEmiProps = {
   schedule: EmiSchedule;
+  sources?: readonly MoneySource[];
   onClose: () => void;
   onSaved: (updated: EmiSchedule | null) => void;
 };
 
 /**
  * Interactive 78% bottom drawer for editing an EMI schedule's name, instalment
- * amount (auto-focused with live comma formatting), and optional total count.
+ * amount (auto-focused with live comma formatting), source, and optional total count.
  */
-export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
+export function EditEmi({ schedule, sources = [], onClose, onSaved }: EditEmiProps) {
   const theme = useTheme();
   const { showToast } = useToast();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
@@ -49,7 +52,27 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
   const repository = useMemo(() => createEmiScheduleRepository(client), [client]);
 
   const currencySymbol = getCurrencySymbol(schedule.currencyCode);
+  const eligibleSources = useMemo(
+    () =>
+      sources.filter(
+        (s) => !s.isArchived && s.currencyCode === schedule.currencyCode,
+      ),
+    [sources, schedule.currencyCode],
+  );
+  const sourceOptions = useMemo<SelectOption[]>(
+    () =>
+      eligibleSources.map((s) => ({
+        value: s.id,
+        label: s.name,
+        trailing: s.currencyCode,
+        icon: s.type,
+      })),
+    [eligibleSources],
+  );
   const [name, setName] = useState(schedule.name);
+  const [selectedSourceId, setSelectedSourceId] = useState(schedule.sourceId);
+  const selectedSource =
+    eligibleSources.find((s) => s.id === selectedSourceId) ?? null;
   const [amount, setAmount] = useState(() =>
     formatLiveAmountInput(
       String(schedule.amountMinor / 100),
@@ -81,9 +104,16 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
       return;
     }
     let occurrences: number | null = null;
-    if (totalOccurrences.trim()) {
-      const parsed = parseInt(totalOccurrences.trim(), 10);
-      if (!Number.isInteger(parsed) || parsed < 1) {
+    const trimmedOccurrences = totalOccurrences.trim();
+    if (trimmedOccurrences) {
+      if (!/^\d+$/.test(trimmedOccurrences)) {
+        setError(
+          'Total instalments must be a positive whole number, or leave blank for ongoing.',
+        );
+        return;
+      }
+      const parsed = Number(trimmedOccurrences);
+      if (!Number.isSafeInteger(parsed) || parsed < 1) {
         setError(
           'Total instalments must be a positive whole number, or leave blank for ongoing.',
         );
@@ -96,6 +126,9 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
       amountMinor,
       totalOccurrences: occurrences,
       notes: schedule.notes,
+      ...(selectedSourceId !== schedule.sourceId
+        ? { sourceId: selectedSourceId }
+        : {}),
     };
     setIsSaving(true);
     setError(null);
@@ -216,6 +249,31 @@ export function EditEmi({ schedule, onClose, onSaved }: EditEmiProps) {
               accessibilityLabel="EMI name"
             />
           </View>
+
+          {eligibleSources.length > 0 && (
+            <View style={styles.fieldGroup}>
+              <ThemedText type="label" themeColor="textSecondary">
+                Money source
+              </ThemedText>
+              <SelectDropdown
+                label=""
+                valueLabel={
+                  selectedSource
+                    ? `${selectedSource.name} (${selectedSource.currencyCode})`
+                    : 'Current source is archived'
+                }
+                placeholder="Select active source"
+                icon={selectedSource?.type ?? 'bank'}
+                options={sourceOptions}
+                selectedValue={selectedSource ? selectedSource.id : null}
+                disabled={isSaving}
+                onSelect={(id) => {
+                  setSelectedSourceId(id);
+                  setError(null);
+                }}
+              />
+            </View>
+          )}
 
           <View style={styles.fieldGroup}>
             <ThemedText type="label" themeColor="textSecondary">

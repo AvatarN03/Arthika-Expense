@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { SelectDropdown, type SelectOption } from '@/components/ui/select-dropdown';
 import { useToast } from '@/components/ui/toast';
 import { FontFamilies, Radii, Spacing } from '@/constants/theme';
+import { useAppPreferences } from '@/contexts/app-preferences-context';
 import type {
   CreateEmiSchedule,
   EmiFrequency,
@@ -63,13 +64,17 @@ function RequiredLabel({ text }: { text: string }) {
 export function AddEmiForm({ sources, onClose, onSave }: AddEmiFormProps) {
   const theme = useTheme();
   const { showToast } = useToast();
+  const { defaultSourceId } = useAppPreferences();
   const today = localTodayYyyyMmDd();
 
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
-  const [selectedSourceId, setSelectedSourceId] = useState<string>(
-    sources[0]?.id ?? '',
-  );
+  const [selectedSourceId, setSelectedSourceId] = useState<string>(() => {
+    if (defaultSourceId && sources.some((s) => s.id === defaultSourceId)) {
+      return defaultSourceId;
+    }
+    return sources[0]?.id ?? '';
+  });
   const [startDate, setStartDate] = useState(today);
   const [isDatePickerVisible, setDatePickerVisible] = useState(false);
   const [frequency, setFrequency] = useState<EmiFrequency>('monthly');

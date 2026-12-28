@@ -310,12 +310,19 @@ export function createTransactionRepository(client: DatabaseClient) {
         const debitEffect = transferLedgerEffects(transfer).debit;
         const creditEffect = transferLedgerEffects(transfer).credit;
 
-        const sources = await session.getAllAsync<{ id: string }>(
-          'SELECT id FROM money_sources WHERE id IN (?, ?) AND is_archived = 0',
+        const sources = await session.getAllAsync<{ id: string; currency_code: string }>(
+          'SELECT id, currency_code FROM money_sources WHERE id IN (?, ?) AND is_archived = 0',
           transfer.fromSourceId, transfer.toSourceId,
         );
-        if (sources.length !== 2) {
+        const fromSource = sources.find((s) => s.id === transfer.fromSourceId);
+        const toSource = sources.find((s) => s.id === transfer.toSourceId);
+        if (!fromSource || !toSource) {
           throw new Error('Both transfer sources must be available and not archived.');
+        }
+        if (fromSource.currency_code !== toSource.currency_code) {
+          throw new Error(
+            `Cannot transfer directly between ${fromSource.currency_code} and ${toSource.currency_code}. Choose sources with the same currency.`,
+          );
         }
 
         const timestamp = new Date().toISOString();
@@ -588,12 +595,15 @@ export function createTransactionRepository(client: DatabaseClient) {
 
     /**
      * Voids a transaction and creates an equal-and-opposite reversing entry in
-     * the same queued transaction. The original is marked voided (and excluded
-     * from balance calculation) but retained for the audit trail.
+     * the same queued transaction. For transfers, both paired legs sharing
+     * `transfer_id` are voided and reversed atomically so total balance stays
+     * net-zero. The originals are retained for the audit trail.
      */
     async voidTransaction(id: string, reason?: string | null): Promise<{
       voided: Transaction;
       reversal: Transaction;
+      pairedVoided?: Transaction;
+      pairedReversal?: Transaction;
     }> {
       const normalizedId = normalizeRequiredText(id, 'Transaction ID');
       return client.transaction(async (session) => {
@@ -602,22 +612,47 @@ export function createTransactionRepository(client: DatabaseClient) {
         );
         if (!row) throw new Error('The selected transaction is unavailable.');
         const original = fromRow(row);
-        const correction = buildVoidCorrection({
-          id: original.id,
-          type: original.type,
-          direction: original.direction,
-          amountMinor: original.amountMinor,
-          isVoided: original.isVoided,
-          description: original.description,
-        }, reason);
+        if (original.isVoided) {
+          throw new Error('This transaction is already voided.');
+        }
+        const isTransfer = original.type === 'transfer';
+        let pairedOriginal: Transaction | null = null;
+        if (isTransfer) {
+          if (!original.transferId) {
+            throw new Error('Transfer pair is incomplete and cannot be voided safely.');
+          }
+          const pairedRow = await session.getFirstAsync<TransactionRow>(
+            `SELECT ${columns} FROM transactions
+             WHERE transfer_id = ? AND id != ? AND is_voided = 0`,
+            original.transferId,
+            normalizedId,
+          );
+          if (!pairedRow) {
+            throw new Error('Transfer pair is incomplete and cannot be voided safely.');
+          }
+          pairedOriginal = fromRow(pairedRow);
+        }
 
+        const correction = buildVoidCorrection(
+          {
+            id: original.id,
+            type: original.type,
+            direction: original.direction,
+            amountMinor: original.amountMinor,
+            isVoided: original.isVoided,
+            description: original.description,
+          },
+          reason,
+          { allowTransferLeg: isTransfer },
+        );
+
+        const timestamp = new Date().toISOString();
         const updated = await session.runAsync(
           'UPDATE transactions SET is_voided = 1, updated_at = ? WHERE id = ? AND is_voided = 0',
-          new Date().toISOString(), normalizedId,
+          timestamp, normalizedId,
         );
         if (updated.changes !== 1) throw new Error('This transaction is already voided.');
 
-        const timestamp = new Date().toISOString();
         const reversalResult = await session.runAsync(
           `INSERT INTO transactions
             (type, direction, amount_minor, source_id, description, payment_method,
@@ -638,9 +673,74 @@ export function createTransactionRepository(client: DatabaseClient) {
         );
         if (!voidedRow) throw new Error('Unable to read the voided transaction.');
 
+        // Keep EMI payment and reminder links consistent when voiding from Activity.
+        await session.runAsync(
+          'DELETE FROM emi_payments WHERE transaction_id = ?',
+          normalizedId,
+        );
+        await session.runAsync(
+          `UPDATE reminders
+           SET settled_transaction_id = NULL, updated_at = ?
+           WHERE settled_transaction_id = ?`,
+          timestamp,
+          normalizedId,
+        );
+
+        let pairedVoided: Transaction | undefined;
+        let pairedReversal: Transaction | undefined;
+        if (pairedOriginal) {
+          const pairedCorrection = buildVoidCorrection(
+            {
+              id: pairedOriginal.id,
+              type: pairedOriginal.type,
+              direction: pairedOriginal.direction,
+              amountMinor: pairedOriginal.amountMinor,
+              isVoided: pairedOriginal.isVoided,
+              description: pairedOriginal.description,
+            },
+            reason,
+            { allowTransferLeg: true },
+          );
+          const pairedUpdated = await session.runAsync(
+            'UPDATE transactions SET is_voided = 1, updated_at = ? WHERE id = ? AND is_voided = 0',
+            timestamp,
+            pairedOriginal.id,
+          );
+          if (pairedUpdated.changes !== 1) {
+            throw new Error('Transfer pair is incomplete and cannot be voided safely.');
+          }
+          const pairedReversalResult = await session.runAsync(
+            `INSERT INTO transactions
+              (type, direction, amount_minor, source_id, description, payment_method,
+               occurred_at, created_at, updated_at, is_voided)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+            'adjustment',
+            pairedCorrection.reversalDirection,
+            pairedCorrection.amountMinor,
+            pairedOriginal.sourceId,
+            `Voided: ${pairedCorrection.reason}`,
+            null,
+            pairedOriginal.occurredAt,
+            timestamp,
+            timestamp,
+          );
+          const pairedReversalRow = await session.getFirstAsync<TransactionRow>(
+            `SELECT ${columns} FROM transactions WHERE rowid = ?`,
+            pairedReversalResult.lastInsertRowId,
+          );
+          const pairedVoidedRow = await session.getFirstAsync<TransactionRow>(
+            `SELECT ${columns} FROM transactions WHERE id = ?`,
+            pairedOriginal.id,
+          );
+          if (pairedVoidedRow) pairedVoided = fromRow(pairedVoidedRow);
+          if (pairedReversalRow) pairedReversal = fromRow(pairedReversalRow);
+        }
+
         return {
           voided: fromRow(voidedRow),
           reversal: fromRow(reversalRow),
+          ...(pairedVoided ? { pairedVoided } : {}),
+          ...(pairedReversal ? { pairedReversal } : {}),
         };
       });
     },
@@ -674,7 +774,7 @@ export function createTransactionRepository(client: DatabaseClient) {
         parameters.push(normalizeRequiredText(options.sourceId, 'Source ID'));
       }
       if (options.type !== undefined) {
-        if (!['expense', 'transfer', 'adjustment'].includes(options.type)) {
+        if (!['expense', 'income', 'transfer', 'adjustment'].includes(options.type)) {
           throw new Error('Transaction type is invalid.');
         }
         conditions.push('type = ?');

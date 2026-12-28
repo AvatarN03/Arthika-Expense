@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import {
   SettingRow,
@@ -151,29 +151,35 @@ type SettingsAppearanceSectionProps = {
   themePreference: ThemePreference;
   defaultCurrency: string;
   homeSnapshotTimeline: HomeSnapshotTimeline;
+  showHiddenSources: boolean;
   isUpdatingTheme: boolean;
   isUpdatingCurrency: boolean;
   isUpdatingTimeline: boolean;
+  isUpdatingShowHidden?: boolean;
   error: string | null;
   onSelectTheme: (next: ThemePreference) => void;
   onSelectCurrency: (next: string) => void;
   onSelectHomeTimeline: (next: HomeSnapshotTimeline) => void;
+  onToggleShowHiddenSources: (next: boolean) => void;
 };
 
 /**
- * Theme, default currency, and Home Cash Flow period controls for Settings.
+ * Theme, default currency, Home Cash Flow period, and hidden-source visibility controls for Settings.
  */
 export function SettingsAppearanceSection({
   themePreference,
   defaultCurrency,
   homeSnapshotTimeline,
+  showHiddenSources,
   isUpdatingTheme,
   isUpdatingCurrency,
   isUpdatingTimeline,
+  isUpdatingShowHidden = false,
   error,
   onSelectTheme,
   onSelectCurrency,
   onSelectHomeTimeline,
+  onToggleShowHiddenSources,
 }: SettingsAppearanceSectionProps) {
   const theme = useTheme();
   const currencyOptions = COMMON_CURRENCIES.includes(
@@ -245,6 +251,23 @@ export function SettingsAppearanceSection({
             onSelect={(value) => onSelectHomeTimeline(value as HomeSnapshotTimeline)}
           />
         </View>
+
+        <SettingRow
+          icon="eye"
+          title="Show hidden sources"
+          subtitle="Display hidden money sources on the Sources tab"
+          separated
+          trailing={
+            <Switch
+              value={showHiddenSources}
+              disabled={isUpdatingShowHidden}
+              onValueChange={onToggleShowHiddenSources}
+              accessibilityLabel="Show hidden sources in Sources tab"
+              trackColor={{ false: theme.switchTrackOff, true: theme.primary }}
+              thumbColor={theme.switchThumb}
+            />
+          }
+        />
 
         {error && (
           <ThemedText

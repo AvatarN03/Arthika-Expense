@@ -71,7 +71,7 @@ type AddExpenseFormProps = {
 export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
   const theme = useTheme();
   const { showToast } = useToast();
-  const { defaultCurrency } = useAppPreferences();
+  const { defaultCurrency, defaultSourceId, defaultPaymentMethod } = useAppPreferences();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const categoryRepository = useMemo(() => createCategoryPreferencesRepository(client), [client]);
@@ -125,10 +125,25 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
         setSourcesError(null);
         if (list.length > 0) {
           setSourceId((current) => {
-            const nextId = current ?? list[0].id;
+            const preferredSource =
+              defaultSourceId && list.some((s) => s.id === defaultSourceId)
+                ? defaultSourceId
+                : list[0].id;
+            const nextId = current ?? preferredSource;
             const initialSource = list.find((s) => s.id === nextId) ?? list[0];
             if (!hasManualPaymentMethodRef.current && initialSource) {
-              setPaymentMethod(DEFAULT_PAYMENT_METHOD_BY_SOURCE[initialSource.type]);
+              const preferredMethod =
+                defaultPaymentMethod &&
+                loadedMethods.some(
+                  (m) => m.toLowerCase() === defaultPaymentMethod.toLowerCase(),
+                )
+                  ? loadedMethods.find(
+                      (m) => m.toLowerCase() === defaultPaymentMethod.toLowerCase(),
+                    )
+                  : undefined;
+              setPaymentMethod(
+                preferredMethod ?? DEFAULT_PAYMENT_METHOD_BY_SOURCE[initialSource.type],
+              );
             }
             return nextId;
           });
@@ -139,7 +154,15 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
         setSourcesError(cause instanceof Error ? cause.message : 'Unable to load money sources.');
       });
     return () => { active = false; };
-  }, [sourceRepository, sourceVisibilityRepository, transactionRepository, categoryRepository, paymentMethodRepository]);
+  }, [
+    sourceRepository,
+    sourceVisibilityRepository,
+    transactionRepository,
+    categoryRepository,
+    paymentMethodRepository,
+    defaultSourceId,
+    defaultPaymentMethod,
+  ]);
 
   const balanceById = useMemo(() => {
     const tracked = calculateBalancesForSources(sources, ledgerEntries);
@@ -153,7 +176,7 @@ export function AddExpenseForm({ onClose, onSaved }: AddExpenseFormProps) {
   function handleSelectSource(nextSourceId: string) {
     setSourceId(nextSourceId);
     const chosen = sources.find((s) => s.id === nextSourceId);
-    if (chosen && !hasManualPaymentMethodRef.current) {
+    if (chosen && !hasManualPaymentMethodRef.current && !defaultPaymentMethod) {
       setPaymentMethod(DEFAULT_PAYMENT_METHOD_BY_SOURCE[chosen.type]);
     }
     resetDirtyState();

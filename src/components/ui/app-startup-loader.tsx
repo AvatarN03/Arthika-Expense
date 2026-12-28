@@ -104,6 +104,11 @@ const ENTER_TRANSLATE_Y = ENTER_T.map((t) => 60 * Math.pow(1 - t, 3));
 // so the coin hop, pool drift, and glow rise continue without jumping back to 0.
 let startupEpochMs: number | null = null;
 
+/** Resets the shared startup animation epoch so an unlock transition plays from the start. */
+export function resetStartupLoaderEpoch() {
+  startupEpochMs = Date.now();
+}
+
 function startLoopedFromPhase(
   value: Animated.Value,
   durationMs: number,
@@ -145,7 +150,7 @@ function startLoopedFromPhase(
  * the geometric A monogram, and a hopping rupee coin over rising bars while
  * local storage, app lock, and privacy preferences initialize.
  */
-export function AppStartupLoader() {
+export function AppStartupLoader({ caption = 'Loading your expenses' }: { caption?: string }) {
   const c = PALETTE[useResolvedColorScheme() === 'dark' ? 'dark' : 'light'];
   const reducedMotion = useReducedMotion();
   const { width, height } = useWindowDimensions();
@@ -316,7 +321,7 @@ export function AppStartupLoader() {
         ARTHIKA
       </Text>
       <Text maxFontSizeMultiplier={1.2} style={[styles.caption, { color: c.muted }]}>
-        Loading your expenses
+        {caption}
       </Text>
     </ThemedView>
   );

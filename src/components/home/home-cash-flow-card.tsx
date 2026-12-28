@@ -23,12 +23,32 @@ type HomeCashFlowCardProps = {
   bars: readonly CashFlowBar[];
   snapshotCommittedMinor: number;
   totalUnpaidCount: number;
+  upcomingReminderCount: number;
+  upcomingPayReminderMinor: number;
+  upcomingCollectReminderMinor: number;
   onOpenTimelineMenu: () => void;
 };
 
+function formatUpcomingDueSubtitle(
+  emiCount: number,
+  reminderCount: number,
+): string {
+  const parts: string[] = [];
+  if (emiCount > 0) {
+    parts.push(`${emiCount} ${emiCount === 1 ? 'EMI' : 'EMIs'}`);
+  }
+  if (reminderCount > 0) {
+    parts.push(`${reminderCount} ${reminderCount === 1 ? 'reminder' : 'reminders'}`);
+  }
+  if (parts.length === 0) {
+    return `Next ${DEFAULT_COMMITMENT_HORIZON_DAYS}d`;
+  }
+  return `${parts.join(' · ')} · ${DEFAULT_COMMITMENT_HORIZON_DAYS}d`;
+}
+
 /**
  * Cash Flow timeline card showing a single combined expense/income bar per period,
- * an interactive precision breakdown on tap, and the upcoming EMI summary footer.
+ * an interactive precision breakdown on tap, and the upcoming due summary footer.
  */
 export function HomeCashFlowCard({
   timelineLabel,
@@ -38,6 +58,9 @@ export function HomeCashFlowCard({
   bars,
   snapshotCommittedMinor,
   totalUnpaidCount,
+  upcomingReminderCount,
+  upcomingPayReminderMinor,
+  upcomingCollectReminderMinor,
   onOpenTimelineMenu,
 }: HomeCashFlowCardProps) {
   const theme = useTheme();
@@ -46,6 +69,25 @@ export function HomeCashFlowCard({
 
   const selectedBar = bars.find((bar) => bar.id === selectedBarId) ?? null;
   const selectedBreakdown = selectedBar ? computeCashFlowBarBreakdown(selectedBar) : null;
+
+  const outgoingDueMinor = snapshotCommittedMinor + upcomingPayReminderMinor;
+  const hasOutgoingDue = outgoingDueMinor > 0;
+  const hasCollectDue = upcomingCollectReminderMinor > 0;
+  const showZeroPlaceholder =
+    !hasOutgoingDue && !hasCollectDue && upcomingReminderCount === 0;
+  const dueSubtitle = formatUpcomingDueSubtitle(
+    totalUnpaidCount,
+    upcomingReminderCount,
+  );
+  const dueAccessibilityAmount = isPrivacyEnabled
+    ? 'Amount hidden'
+    : hasOutgoingDue && hasCollectDue
+      ? `${formatAmount(outgoingDueMinor, primaryCurrency)} due, ${formatAmount(upcomingCollectReminderMinor, primaryCurrency)} to collect`
+      : hasOutgoingDue
+        ? formatAmount(outgoingDueMinor, primaryCurrency)
+        : hasCollectDue
+          ? `${formatAmount(upcomingCollectReminderMinor, primaryCurrency)} to collect`
+          : dueSubtitle;
 
   return (
     <View style={styles.section}>
@@ -298,28 +340,61 @@ export function HomeCashFlowCard({
         <View style={[styles.snapshotDivider, { backgroundColor: theme.border }]} />
 
         <Pressable
-          onPress={() => router.push('/emis')}
+          onPress={() => router.push('/due')}
           accessibilityRole="button"
-          accessibilityLabel={`Upcoming EMIs: ${isPrivacyEnabled ? 'Amount hidden' : formatAmount(snapshotCommittedMinor, primaryCurrency)}`}
+          accessibilityLabel={`Upcoming due: ${dueAccessibilityAmount}`}
           style={({ pressed }) => [styles.snapshotEmiRow, pressed && styles.pressed]}>
-          <View style={styles.snapshotTop}>
-            <AppIcon name="calendar" size={15} colorKey="primary" />
-            <ThemedText type="smallBold" numberOfLines={1}>
-              Upcoming EMIs
-            </ThemedText>
-            <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
-              {totalUnpaidCount === 0
-                ? `· Next ${DEFAULT_COMMITMENT_HORIZON_DAYS}d`
-                : `· ${totalUnpaidCount} due (${DEFAULT_COMMITMENT_HORIZON_DAYS}d)`}
-            </ThemedText>
+          <View style={styles.snapshotDueLeft}>
+            <AppIcon name="calendar" size={16} colorKey="primary" />
+            <View style={styles.snapshotDueText}>
+              <ThemedText type="smallBold" numberOfLines={1}>
+                Upcoming due
+              </ThemedText>
+              <ThemedText type="label" themeColor="textSecondary" numberOfLines={1}>
+                {dueSubtitle}
+              </ThemedText>
+            </View>
           </View>
           <View style={styles.snapshotEmiRight}>
-            <ThemedText
-              type="smallBold"
-              style={styles.tabularAmount}
-              accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
-              {formatAmount(snapshotCommittedMinor, primaryCurrency)}
-            </ThemedText>
+            {(hasOutgoingDue || hasCollectDue || showZeroPlaceholder) && (
+              <View style={styles.snapshotDueAmounts}>
+                {hasOutgoingDue ? (
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.tabularAmount}
+                    accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                    {formatAmount(outgoingDueMinor, primaryCurrency)}
+                  </ThemedText>
+                ) : hasCollectDue ? (
+                  <ThemedText
+                    type="smallBold"
+                    themeColor="positive"
+                    style={styles.tabularAmount}
+                    accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                    {`+${formatAmount(upcomingCollectReminderMinor, primaryCurrency)}`}
+                  </ThemedText>
+                ) : (
+                  <ThemedText
+                    type="smallBold"
+                    style={styles.tabularAmount}
+                    accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                    {formatAmount(0, primaryCurrency)}
+                  </ThemedText>
+                )}
+                {hasCollectDue && (
+                  <ThemedText
+                    type="label"
+                    themeColor="positive"
+                    style={styles.tabularAmount}
+                    numberOfLines={1}
+                    accessibilityLabel={isPrivacyEnabled ? 'Amount hidden' : undefined}>
+                    {hasOutgoingDue
+                      ? `+${formatAmount(upcomingCollectReminderMinor, primaryCurrency)} collect`
+                      : 'to collect'}
+                  </ThemedText>
+                )}
+              </View>
+            )}
             <AppIcon name="chevron-right" size={15} colorKey="textSecondary" />
           </View>
         </Pressable>
@@ -481,15 +556,27 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     minHeight: 28,
   },
-  snapshotTop: {
+  snapshotDueLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: Spacing.two,
+    flex: 1,
+    minWidth: 0,
+  },
+  snapshotDueText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  snapshotDueAmounts: {
+    alignItems: 'flex-end',
+    gap: 1,
   },
   snapshotEmiRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
+    flexShrink: 0,
   },
   tabularAmount: { fontVariant: ['tabular-nums'] },
   pressed: { opacity: 0.78 },

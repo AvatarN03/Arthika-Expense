@@ -8,6 +8,7 @@
 import type { EmiSchedule } from '../database/repositories/emi-schedules';
 import type { MoneySource } from '../database/repositories/money-sources';
 import type { ReminderPreferences } from '../database/repositories/reminder-preferences';
+import type { PersonalReminder } from '../database/repositories/reminders';
 import type { TransactionLedgerEntry } from '../database/repositories/transactions';
 import type { NotificationPermissionState } from '../services/notifications-core';
 import { calculateTrackedBalances } from './balance';
@@ -33,7 +34,7 @@ export type NotificationCentreCategory =
 
 export type NotificationCentreSeverity = 'destructive' | 'warning' | 'info';
 
-export type NotificationCentreRoute = '/emis' | '/sources' | '/settings';
+export type NotificationCentreRoute = '/due' | '/sources' | '/settings';
 
 export type NotificationCentreItem = {
   id: string;
@@ -48,12 +49,15 @@ export type NotificationCentreItem = {
   trackedMinor?: number;
   committedMinor?: number;
   horizonDays?: number;
+  kind?: 'emi' | 'personal';
+  direction?: 'collect' | 'pay';
   targetRoute: NotificationCentreRoute;
   actionLabel: string;
 };
 
 export type BuildNotificationCentreInput = {
   schedules: readonly EmiSchedule[];
+  reminders?: readonly PersonalReminder[];
   sources: readonly MoneySource[];
   ledgerEntries: readonly TransactionLedgerEntry[];
   paidOccurrences: OccurrenceExclusionInput;
@@ -153,10 +157,50 @@ export function buildNotificationCentreItems(
         sourceName,
         amountMinor: schedule.amountMinor,
         currencyCode: schedule.currencyCode,
-        targetRoute: '/emis',
-        actionLabel: 'Open EMIs',
+        kind: 'emi',
+        targetRoute: '/due',
+        actionLabel: 'Open Due',
       });
     }
+  }
+
+  // 2b. Open personal Collect / Pay reminders due up to upcomingDays (including overdue & due today).
+  for (const reminder of input.reminders ?? []) {
+    if (reminder.status !== 'open') continue;
+    if (reminder.dueDate > upcomingEndDate) continue;
+
+    const status: 'overdue' | 'due-today' | 'upcoming' =
+      reminder.dueDate < input.today
+        ? 'overdue'
+        : reminder.dueDate === input.today
+          ? 'due-today'
+          : 'upcoming';
+    const actionWord = reminder.direction === 'collect' ? 'Collect' : 'Pay';
+
+    dueAlerts.push({
+      id: `personal:${reminder.id}`,
+      category: status,
+      severity:
+        status === 'overdue'
+          ? 'destructive'
+          : status === 'due-today'
+            ? 'warning'
+            : 'info',
+      title: `${actionWord}: ${reminder.title}`,
+      badge:
+        status === 'overdue'
+          ? 'Overdue'
+          : status === 'due-today'
+            ? 'Due today'
+            : 'Upcoming',
+      dueDate: reminder.dueDate,
+      amountMinor: reminder.amountMinor ?? undefined,
+      currencyCode: reminder.amountMinor !== null ? reminder.currencyCode : undefined,
+      kind: 'personal',
+      direction: reminder.direction,
+      targetRoute: '/due',
+      actionLabel: 'Open Due',
+    });
   }
 
   const orderWeight: Record<'overdue' | 'due-today' | 'upcoming', number> = {

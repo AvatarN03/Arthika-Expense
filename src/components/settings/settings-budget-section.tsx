@@ -16,6 +16,7 @@ type SettingsBudgetSectionProps = {
   isSaving: boolean;
   onChangeInput: (value: string) => void;
   onSave: () => void;
+  onRemove: () => void;
 };
 
 /**
@@ -29,6 +30,7 @@ export function SettingsBudgetSection({
   isSaving,
   onChangeInput,
   onSave,
+  onRemove,
 }: SettingsBudgetSectionProps) {
   const symbol = getCurrencySymbol(currencyCode);
 
@@ -64,6 +66,15 @@ export function SettingsBudgetSection({
           onPress={onSave}
           disabled={isSaving || !canSave}
         />
+
+        {savedBudgetMinor !== null && (
+          <Button
+            label="Remove budget"
+            variant="ghost"
+            onPress={onRemove}
+            disabled={isSaving}
+          />
+        )}
       </Card>
     </View>
   );

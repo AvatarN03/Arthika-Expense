@@ -30,29 +30,45 @@ export function SettleReminderModal({
 }: SettleReminderModalProps) {
   const theme = useTheme();
   const { formatAmount } = usePrivacy();
+  const matchingSources = useMemo(
+    () =>
+      reminder
+        ? sources.filter((source) => source.currencyCode === reminder.currencyCode)
+        : [],
+    [sources, reminder],
+  );
   const [logTransaction, setLogTransaction] = useState(false);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(
-    () => sources[0]?.id ?? null,
+    () => matchingSources[0]?.id ?? null,
   );
 
   const canLogTransaction = Boolean(
-    reminder && reminder.amountMinor !== null && sources.length > 0,
+    reminder && reminder.amountMinor !== null && matchingSources.length > 0,
+  );
+  const hasMismatchedSourcesOnly = Boolean(
+    reminder &&
+      reminder.amountMinor !== null &&
+      sources.length > 0 &&
+      matchingSources.length === 0,
   );
 
   const sourceOptions = useMemo<SelectOption[]>(
     () =>
-      sources.map((source) => ({
+      matchingSources.map((source) => ({
         value: source.id,
         label: source.name,
         subtitle: `${SOURCE_TYPE_LABELS[source.type]} · ${source.currencyCode}`,
         icon: source.type,
       })),
-    [sources],
+    [matchingSources],
   );
 
   const selectedSource = useMemo(
-    () => sources.find((s) => s.id === selectedSourceId) ?? sources[0] ?? null,
-    [sources, selectedSourceId],
+    () =>
+      matchingSources.find((s) => s.id === selectedSourceId) ??
+      matchingSources[0] ??
+      null,
+    [matchingSources, selectedSourceId],
   );
 
   const isCollect = reminder?.direction === 'collect';
@@ -84,6 +100,12 @@ export function SettleReminderModal({
                 : 'Marks this payment reminder as settled.'}
             </ThemedText>
           </Card>
+
+          {hasMismatchedSourcesOnly && reminder && (
+            <ThemedText type="label" themeColor="textSecondary">
+              {`No active ${reminder.currencyCode} money source found. Add a ${reminder.currencyCode} source to log this reminder as a transaction, or mark it settled without logging.`}
+            </ThemedText>
+          )}
 
           {canLogTransaction && (
             <View style={styles.logBlock}>

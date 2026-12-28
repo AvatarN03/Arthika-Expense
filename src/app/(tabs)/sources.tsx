@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddIncomeForm } from '@/components/expenses/add-income-form';
@@ -25,6 +25,10 @@ import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import {
+  createEmiScheduleRepository,
+  type EmiSchedule,
+} from '@/database/repositories/emi-schedules';
+import {
   createMoneySourceRepository,
   type CreateMoneySource,
   type MoneySource,
@@ -41,7 +45,6 @@ import {
 } from '@/domain/balance';
 import { buildBreakdownSegments } from '@/domain/chart-data';
 import { useFocusAndRevisionReload } from '@/hooks/use-focus-and-revision-reload';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useTheme } from '@/hooks/use-theme';
 
 type SourceSortOrder = 'default' | 'balance-desc' | 'balance-asc' | 'name-asc' | 'type';
@@ -65,11 +68,11 @@ const SOURCE_SORT_LABELS: Record<SourceSortOrder, string> = {
 export default function SourcesScreen() {
   const theme = useTheme();
   const { showToast } = useToast();
-  const reducedMotion = useReducedMotion();
-  const { defaultCurrency, dataRevision, notifyDataChanged } = useAppPreferences();
+  const { defaultCurrency, showHiddenSources, dataRevision, notifyDataChanged } = useAppPreferences();
   const { isPrivacyEnabled, formatAmount } = usePrivacy();
   const client = useDatabase();
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
+  const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
   const sourceVisibilityRepository = useMemo(
     () => createSourceVisibilityRepository(client),
     [client],
@@ -80,6 +83,7 @@ export default function SourcesScreen() {
   );
 
   const [sources, setSources] = useState<MoneySource[]>([]);
+  const [activeEmis, setActiveEmis] = useState<EmiSchedule[]>([]);
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<TransactionLedgerEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -111,10 +115,12 @@ export default function SourcesScreen() {
         transactionRepository.listLedgerEntries(),
         sourceRepository.list({ includeArchived: true }),
         sourceVisibilityRepository.listHiddenIds(),
+        emiRepository.list({ status: 'active' }),
       ])
-        .then(([entries, sourceList, hiddenList]) => {
+        .then(([entries, sourceList, hiddenList, emiList]) => {
           if (isCancelled?.()) return;
           setSources(sourceList);
+          setActiveEmis(emiList);
           setHiddenIds(hiddenList);
           setLedgerEntries(entries);
           setLoadError(null);
@@ -129,7 +135,7 @@ export default function SourcesScreen() {
           if (!isCancelled?.()) setIsLoading(false);
         });
     },
-    [sourceRepository, sourceVisibilityRepository, transactionRepository],
+    [sourceRepository, sourceVisibilityRepository, transactionRepository, emiRepository],
   );
 
   useFocusAndRevisionReload(loadSourcesData, dataRevision);
@@ -177,7 +183,9 @@ export default function SourcesScreen() {
     [sources, historyTargetId],
   );
   const visibleRows = useMemo(() => {
-    const base = showArchived ? sources : activeSources;
+    const base = (showArchived ? sources : activeSources).filter(
+      (source) => showHiddenSources || !hiddenSet.has(source.id),
+    );
     if (sortOrder === 'default') return base;
     const copy = [...base];
     copy.sort((a, b) => {
@@ -191,7 +199,7 @@ export default function SourcesScreen() {
       return sortOrder === 'balance-desc' ? balB - balA : balA - balB;
     });
     return copy;
-  }, [showArchived, sources, activeSources, sortOrder, balanceById]);
+  }, [showArchived, showHiddenSources, sources, activeSources, hiddenSet, sortOrder, balanceById]);
   const hasArchived = sources.some((source) => source.isArchived);
   const canTransfer = activeSources.length >= 2;
   const chartCurrency =
@@ -199,20 +207,30 @@ export default function SourcesScreen() {
       ?.currencyCode ??
     visibleOverviewSources[0]?.currencyCode ??
     defaultCurrency;
+  const chartCurrencySources = useMemo(
+    () => visibleOverviewSources.filter((source) => source.currencyCode === chartCurrency),
+    [visibleOverviewSources, chartCurrency],
+  );
+  const hasNonPositiveInChart = useMemo(
+    () =>
+      chartCurrencySources.some(
+        (source) =>
+          (balanceById.get(source.id)?.balanceMinor ?? source.openingBalanceMinor) <= 0,
+      ),
+    [chartCurrencySources, balanceById],
+  );
   const sourceMixChart = useMemo(
     () =>
       buildBreakdownSegments(
-        visibleOverviewSources
-          .filter((source) => source.currencyCode === chartCurrency)
-          .map((source) => ({
-            id: source.id,
-            label: source.name,
-            valueMinor:
-              balanceById.get(source.id)?.balanceMinor ?? source.openingBalanceMinor,
-          })),
+        chartCurrencySources.map((source) => ({
+          id: source.id,
+          label: source.name,
+          valueMinor:
+            balanceById.get(source.id)?.balanceMinor ?? source.openingBalanceMinor,
+        })),
         { maxSegments: 5 },
       ),
-    [visibleOverviewSources, balanceById, chartCurrency],
+    [chartCurrencySources, balanceById],
   );
 
   function refresh(notify = false) {
@@ -293,6 +311,14 @@ export default function SourcesScreen() {
     await sourceRepository.updateDetails(id, input);
     refresh(true);
   }
+
+  const confirmArchiveActiveEmiCount = useMemo(
+    () =>
+      confirmArchiveTarget
+        ? activeEmis.filter((emi) => emi.sourceId === confirmArchiveTarget.id).length
+        : 0,
+    [confirmArchiveTarget, activeEmis],
+  );
 
   const activeSourceTypes = useMemo(
     () => Array.from(new Set(visibleOverviewSources.map((s) => s.type))),
@@ -486,7 +512,13 @@ export default function SourcesScreen() {
                     <DonutChart
                       title="Sources breakdown"
                       subtitle={
-                        activeBalances.totals.length > 1 ? chartCurrency : undefined
+                        activeBalances.totals.length > 1
+                          ? hasNonPositiveInChart
+                            ? `${chartCurrency} · positive balances`
+                            : chartCurrency
+                          : hasNonPositiveInChart
+                            ? 'Positive balances only'
+                            : undefined
                       }
                       segments={sourceMixChart.segments}
                       currencyCode={chartCurrency}
@@ -531,7 +563,9 @@ export default function SourcesScreen() {
         title="Archive money source?"
         message={
           confirmArchiveTarget
-            ? `Are you sure you want to archive "${confirmArchiveTarget.name}"?\n\nPast transactions stay in your history. It will be hidden from future transfers and expenses.`
+            ? confirmArchiveActiveEmiCount > 0
+              ? `Are you sure you want to archive "${confirmArchiveTarget.name}"?\n\n${confirmArchiveActiveEmiCount} active ${confirmArchiveActiveEmiCount === 1 ? 'EMI uses' : 'EMIs use'} this source. Reassign ${confirmArchiveActiveEmiCount === 1 ? 'it' : 'them'} on the Due tab before marking paid.\n\nPast transactions stay in your history.`
+              : `Are you sure you want to archive "${confirmArchiveTarget.name}"?\n\nPast transactions stay in your history. It will be hidden from future transfers and expenses.`
             : ''
         }
         confirmLabel={pendingArchiveId ? 'Archiving…' : 'Archive'}
@@ -615,28 +649,22 @@ export default function SourcesScreen() {
         />
       )}
 
-      <Modal
-        visible={updateTarget !== null && updateTarget.type === 'cash'}
-        animationType={reducedMotion ? 'none' : 'slide'}
-        presentationStyle="pageSheet"
-        onRequestClose={() => setUpdateTargetId(null)}>
-        {updateTarget && updateTarget.type === 'cash' && (
-          <CashReconciliation
-            sourceId={updateTarget.id}
-            sourceName={updateTarget.name}
-            currencyCode={updateTarget.currencyCode}
-            balanceMinor={
-              balanceById.get(updateTarget.id)?.balanceMinor ??
-              updateTarget.openingBalanceMinor
-            }
-            onClose={() => setUpdateTargetId(null)}
-            onSaved={() => {
-              setUpdateTargetId(null);
-              refresh(true);
-            }}
-          />
-        )}
-      </Modal>
+      {updateTarget && updateTarget.type === 'cash' && (
+        <CashReconciliation
+          sourceId={updateTarget.id}
+          sourceName={updateTarget.name}
+          currencyCode={updateTarget.currencyCode}
+          balanceMinor={
+            balanceById.get(updateTarget.id)?.balanceMinor ??
+            updateTarget.openingBalanceMinor
+          }
+          onClose={() => setUpdateTargetId(null)}
+          onSaved={() => {
+            setUpdateTargetId(null);
+            refresh(true);
+          }}
+        />
+      )}
 
       {updateTarget && updateTarget.type !== 'cash' && (
         <UpdateBalance

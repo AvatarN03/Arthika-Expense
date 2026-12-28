@@ -26,6 +26,7 @@ import {
 import { SettingsBudgetSection } from '@/components/settings/settings-budget-section';
 import {
   SettingsAboutSection,
+  SettingsDefaultsSection,
   SettingsExpensesSection,
 } from '@/components/settings/settings-expenses-about-section';
 import { SettingsNotificationsSection } from '@/components/settings/settings-notifications-section';
@@ -34,6 +35,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useToast } from '@/components/ui/toast';
 import { Spacing } from '@/constants/theme';
 import { useAppLock } from '@/contexts/app-lock-context';
@@ -56,7 +58,10 @@ import type {
   ThemePreference,
 } from '@/database/repositories/display-preferences';
 import { createEmiScheduleRepository } from '@/database/repositories/emi-schedules';
-import { createMoneySourceRepository } from '@/database/repositories/money-sources';
+import {
+  createMoneySourceRepository,
+  type MoneySource,
+} from '@/database/repositories/money-sources';
 import {
   createPaymentMethodPreferencesRepository,
   DEFAULT_PAYMENT_METHODS,
@@ -66,6 +71,7 @@ import {
   createReminderPreferencesRepository,
   type ReminderPreferences,
 } from '@/database/repositories/reminder-preferences';
+import { createReminderRepository } from '@/database/repositories/reminders';
 import { createTransactionRepository } from '@/database/repositories/transactions';
 import type { AutoLockPolicy } from '@/domain/app-lock';
 import { parseMajorToMinor } from '@/lib/money';
@@ -175,6 +181,7 @@ export default function SettingsScreen() {
   const backupRepository = useMemo(() => createBackupRepository(client), [client]);
   const budgetRepository = useMemo(() => createBudgetPreferencesRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
+  const reminderRepository = useMemo(() => createReminderRepository(client), [client]);
   const sourceRepository = useMemo(() => createMoneySourceRepository(client), [client]);
   const transactionRepository = useMemo(
     () => createTransactionRepository(client),
@@ -185,10 +192,16 @@ export default function SettingsScreen() {
     themePreference,
     defaultCurrency,
     homeSnapshotTimeline,
+    showHiddenSources,
+    defaultSourceId,
+    defaultPaymentMethod,
     preferencesError,
     setThemePreference,
     setDefaultCurrency,
     setHomeSnapshotTimeline,
+    setShowHiddenSources,
+    setDefaultSourceId,
+    setDefaultPaymentMethod,
     refreshPreferences,
     notifyDataChanged,
   } = useAppPreferences();
@@ -221,6 +234,9 @@ export default function SettingsScreen() {
   const [isUpdatingTheme, setIsUpdatingTheme] = useState(false);
   const [isUpdatingCurrency, setIsUpdatingCurrency] = useState(false);
   const [isUpdatingTimeline, setIsUpdatingTimeline] = useState(false);
+  const [isUpdatingShowHidden, setIsUpdatingShowHidden] = useState(false);
+  const [isUpdatingDefaults, setIsUpdatingDefaults] = useState(false);
+  const [activeSources, setActiveSources] = useState<MoneySource[]>([]);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [categories, setCategories] = useState<string[]>([
     ...DEFAULT_EXPENSE_CATEGORIES,
@@ -237,6 +253,7 @@ export default function SettingsScreen() {
   const [monthlyBudgetMinor, setMonthlyBudgetMinor] = useState<number | null>(null);
   const [budgetInput, setBudgetInput] = useState('');
   const [isSavingBudget, setIsSavingBudget] = useState(false);
+  const [confirmRemoveBudgetOpen, setConfirmRemoveBudgetOpen] = useState(false);
   const [paymentMethods, setPaymentMethods] = useState<string[]>([
     ...DEFAULT_PAYMENT_METHODS,
   ]);
@@ -278,9 +295,10 @@ export default function SettingsScreen() {
         incomeCategoryRepository.listAll(),
         paymentMethodRepository.listAll(),
         budgetRepository.getMonthlyLimitMinor(),
+        sourceRepository.list(),
         refreshBiometricStatus().catch(() => {}),
       ])
-        .then(([status, prefs, loadedCategories, loadedIncomeCategories, loadedMethods, loadedBudget]) => {
+        .then(([status, prefs, loadedCategories, loadedIncomeCategories, loadedMethods, loadedBudget, loadedSources]) => {
           if (!active) return;
           setNotificationStatus(status);
           setReminderPrefs(prefs);
@@ -289,6 +307,7 @@ export default function SettingsScreen() {
           setPaymentMethods(loadedMethods);
           setMonthlyBudgetMinor(loadedBudget);
           setBudgetInput(loadedBudget !== null ? (loadedBudget / 100).toString() : '');
+          setActiveSources(loadedSources);
           setPrefsError(null);
         })
         .catch((cause: unknown) => {
@@ -308,20 +327,23 @@ export default function SettingsScreen() {
       incomeCategoryRepository,
       paymentMethodRepository,
       budgetRepository,
+      sourceRepository,
       refreshBiometricStatus,
     ]),
   );
 
   const syncRemindersWithPrivacy = useCallback(
     async (prefs: ReminderPreferences, redactAmounts: boolean) => {
-      const [schedules, sources, payments, ledgerEntries] = await Promise.all([
-        emiRepository.list({ status: 'active' }),
-        sourceRepository.list(),
-        transactionRepository.listAllEmiPayments(),
-        prefs.shortfallAlertsEnabled
-          ? transactionRepository.listLedgerEntries()
-          : Promise.resolve([]),
-      ]);
+      const [schedules, sources, payments, ledgerEntries, personalReminders] =
+        await Promise.all([
+          emiRepository.list({ status: 'active' }),
+          sourceRepository.list(),
+          transactionRepository.listAllEmiPayments(),
+          prefs.shortfallAlertsEnabled
+            ? transactionRepository.listLedgerEntries()
+            : Promise.resolve([]),
+          reminderRepository.list({ status: 'open' }),
+        ]);
       await syncAllRemindersFromData({
         schedules,
         sources,
@@ -329,9 +351,10 @@ export default function SettingsScreen() {
         paidOccurrences: payments,
         preferences: prefs,
         redactAmounts,
+        personalReminders,
       });
     },
-    [emiRepository, sourceRepository, transactionRepository],
+    [emiRepository, reminderRepository, sourceRepository, transactionRepository],
   );
 
   async function handleTogglePrivacyMode(nextValue: boolean) {
@@ -497,6 +520,64 @@ export default function SettingsScreen() {
     }
   }
 
+  async function handleToggleShowHiddenSources(nextShow: boolean) {
+    if (isUpdatingShowHidden) return;
+    setIsUpdatingShowHidden(true);
+    setAppearanceError(null);
+    try {
+      await setShowHiddenSources(nextShow);
+      showToast(
+        nextShow ? 'Hidden sources visible on Sources tab.' : 'Hidden sources hidden from Sources tab.',
+        'info',
+      );
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to update hidden source visibility.',
+        'destructive',
+      );
+    } finally {
+      setIsUpdatingShowHidden(false);
+    }
+  }
+
+  async function handleSelectDefaultSource(nextSourceId: string | null) {
+    if (isUpdatingDefaults) return;
+    setIsUpdatingDefaults(true);
+    try {
+      await setDefaultSourceId(nextSourceId);
+      showToast('Default money source updated.', 'positive');
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to save default money source.',
+        'destructive',
+      );
+    } finally {
+      setIsUpdatingDefaults(false);
+    }
+  }
+
+  async function handleSelectDefaultPaymentMethod(nextMethod: string | null) {
+    if (isUpdatingDefaults) return;
+    setIsUpdatingDefaults(true);
+    try {
+      await setDefaultPaymentMethod(nextMethod);
+      showToast('Default payment method updated.', 'positive');
+    } catch (cause: unknown) {
+      showToast(
+        cause instanceof Error
+          ? cause.message
+          : 'Unable to save default payment method.',
+        'destructive',
+      );
+    } finally {
+      setIsUpdatingDefaults(false);
+    }
+  }
+
   async function handleAddCategory() {
     if (isSavingCategory || !newCategoryInput.trim()) return;
     setIsSavingCategory(true);
@@ -560,6 +641,27 @@ export default function SettingsScreen() {
     } catch (cause) {
       showToast(
         cause instanceof Error ? cause.message : 'Unable to save monthly budget.',
+        'destructive',
+      );
+    } finally {
+      setIsSavingBudget(false);
+    }
+  }
+
+  async function handleConfirmRemoveBudget() {
+    if (isSavingBudget) return;
+    setIsSavingBudget(true);
+    try {
+      await budgetRepository.setMonthlyLimitMinor(null);
+      setMonthlyBudgetMinor(null);
+      setBudgetInput('');
+      setConfirmRemoveBudgetOpen(false);
+      notifyDataChanged();
+      showToast('Monthly budget removed.', 'info');
+    } catch (cause) {
+      setConfirmRemoveBudgetOpen(false);
+      showToast(
+        cause instanceof Error ? cause.message : 'Unable to remove monthly budget.',
         'destructive',
       );
     } finally {
@@ -739,17 +841,27 @@ export default function SettingsScreen() {
         restoredPrivacy,
         restoredPrefs,
         restoredCategories,
+        restoredIncomeCategories,
         restoredPaymentMethods,
+        restoredBudget,
+        restoredSources,
       ] = await Promise.all([
         refreshPrivacy(),
         preferencesRepository.get(),
         categoryRepository.listAll(),
+        incomeCategoryRepository.listAll(),
         paymentMethodRepository.listAll(),
+        budgetRepository.getMonthlyLimitMinor(),
+        sourceRepository.list(),
         refreshPreferences(),
       ]);
       setReminderPrefs(restoredPrefs);
       setCategories(restoredCategories);
+      setIncomeCategories(restoredIncomeCategories);
       setPaymentMethods(restoredPaymentMethods);
+      setMonthlyBudgetMinor(restoredBudget);
+      setBudgetInput(restoredBudget !== null ? (restoredBudget / 100).toString() : '');
+      setActiveSources(restoredSources);
       notifyDataChanged();
       void syncRemindersWithPrivacy(
         restoredPrefs,
@@ -935,9 +1047,11 @@ export default function SettingsScreen() {
                   themePreference={themePreference}
                   defaultCurrency={defaultCurrency}
                   homeSnapshotTimeline={homeSnapshotTimeline}
+                  showHiddenSources={showHiddenSources}
                   isUpdatingTheme={isUpdatingTheme}
                   isUpdatingCurrency={isUpdatingCurrency}
                   isUpdatingTimeline={isUpdatingTimeline}
+                  isUpdatingShowHidden={isUpdatingShowHidden}
                   error={appearanceError ?? preferencesError}
                   onSelectTheme={(option) => {
                     void handleSelectTheme(option);
@@ -947,6 +1061,9 @@ export default function SettingsScreen() {
                   }}
                   onSelectHomeTimeline={(option) => {
                     void handleSelectHomeTimeline(option);
+                  }}
+                  onToggleShowHiddenSources={(next) => {
+                    void handleToggleShowHiddenSources(next);
                   }}
                 />
               ) : activeSubpage === 'budget-expenses' ? (
@@ -959,6 +1076,20 @@ export default function SettingsScreen() {
                     onChangeInput={setBudgetInput}
                     onSave={() => {
                       void handleSaveBudget();
+                    }}
+                    onRemove={() => setConfirmRemoveBudgetOpen(true)}
+                  />
+                  <SettingsDefaultsSection
+                    sources={activeSources}
+                    paymentMethods={paymentMethods}
+                    defaultSourceId={defaultSourceId}
+                    defaultPaymentMethod={defaultPaymentMethod}
+                    isSaving={isUpdatingDefaults}
+                    onSelectDefaultSource={(id) => {
+                      void handleSelectDefaultSource(id);
+                    }}
+                    onSelectDefaultPaymentMethod={(method) => {
+                      void handleSelectDefaultPaymentMethod(method);
                     }}
                   />
                   <SettingsExpensesSection
@@ -1075,6 +1206,17 @@ export default function SettingsScreen() {
           });
         }}
         onClose={() => setAvailableUpdate(null)}
+      />
+      <ConfirmDialog
+        visible={confirmRemoveBudgetOpen}
+        title="Remove monthly budget?"
+        message="This clears your monthly spending limit and hides the budget progress card on Home."
+        confirmLabel={isSavingBudget ? 'Removing…' : 'Remove'}
+        busy={isSavingBudget}
+        onCancel={() => setConfirmRemoveBudgetOpen(false)}
+        onConfirm={() => {
+          void handleConfirmRemoveBudget();
+        }}
       />
     </ThemedView>
   );

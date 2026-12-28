@@ -181,6 +181,7 @@ export default function HomeScreen() {
               paidOccurrences: payments,
               preferences: prefs,
               redactAmounts: redactReminderAmounts,
+              personalReminders: reminderList,
             }).catch(() => {});
           },
         )
@@ -273,9 +274,13 @@ export default function HomeScreen() {
     [activeSchedules, paidKeys, today],
   );
 
-  const upcomingReminders = useMemo(
-    () => openReminders.filter((item) => item.dueDate <= horizonEndDate).slice(0, 3),
+  const upcomingWindowReminders = useMemo(
+    () => openReminders.filter((item) => item.dueDate <= horizonEndDate),
     [openReminders, horizonEndDate],
+  );
+  const upcomingReminders = useMemo(
+    () => upcomingWindowReminders.slice(0, 3),
+    [upcomingWindowReminders],
   );
 
   const primaryCurrency =
@@ -309,6 +314,22 @@ export default function HomeScreen() {
     (sum, item) => sum + item.unpaidOccurrenceCount,
     0,
   );
+  const { upcomingPayReminderMinor, upcomingCollectReminderMinor } = useMemo(() => {
+    let payMinor = 0;
+    let collectMinor = 0;
+    for (const item of upcomingWindowReminders) {
+      if (item.currencyCode !== primaryCurrency || item.amountMinor === null) continue;
+      if (item.direction === 'pay') {
+        payMinor += item.amountMinor;
+      } else {
+        collectMinor += item.amountMinor;
+      }
+    }
+    return {
+      upcomingPayReminderMinor: payMinor,
+      upcomingCollectReminderMinor: collectMinor,
+    };
+  }, [upcomingWindowReminders, primaryCurrency]);
   const cashFlowChart = useMemo(
     () =>
       buildCashFlowTimelineBars({
@@ -420,6 +441,9 @@ export default function HomeScreen() {
                     bars={cashFlowChart.bars}
                     snapshotCommittedMinor={snapshotCommitted}
                     totalUnpaidCount={totalUnpaidCount}
+                    upcomingReminderCount={upcomingWindowReminders.length}
+                    upcomingPayReminderMinor={upcomingPayReminderMinor}
+                    upcomingCollectReminderMinor={upcomingCollectReminderMinor}
                     onOpenTimelineMenu={() => setTimelineMenuVisible(true)}
                   />
 
@@ -436,6 +460,7 @@ export default function HomeScreen() {
                   <HomeUpcomingEmisSection
                     preview={upcomingPreview}
                     reminders={upcomingReminders}
+                    totalReminderCount={upcomingWindowReminders.length}
                     sourceNameById={sourceNameById}
                     horizonEndDate={horizonEndDate}
                   />

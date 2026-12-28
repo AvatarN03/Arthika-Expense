@@ -1,5 +1,4 @@
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Card } from '@/components/ui/card';
@@ -54,16 +53,6 @@ export function HomeBudgetCard({
             {monthLabel}
           </ThemedText>
         </View>
-        <Pressable
-          onPress={() => router.push('/settings')}
-          accessibilityRole="button"
-          accessibilityLabel="Edit monthly budget in Settings"
-          hitSlop={6}
-          style={({ pressed }) => [pressed && styles.pressed]}>
-          <ThemedText type="label" themeColor="primary">
-            Edit
-          </ThemedText>
-        </Pressable>
       </View>
 
       <View
@@ -136,5 +125,4 @@ const styles = StyleSheet.create({
   tabular: {
     fontVariant: ['tabular-nums'],
   },
-  pressed: { opacity: 0.72 },
 });

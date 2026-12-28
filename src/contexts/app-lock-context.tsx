@@ -13,7 +13,7 @@ import { AppState, StyleSheet } from 'react-native';
 
 import { LockScreen } from '@/components/security/lock-screen';
 import { ThemedView } from '@/components/themed-view';
-import { AppStartupLoader } from '@/components/ui/app-startup-loader';
+import { AppStartupLoader, resetStartupLoaderEpoch } from '@/components/ui/app-startup-loader';
 import {
   DEFAULT_AUTO_LOCK_POLICY,
   shouldLockOnResume,
@@ -27,6 +27,9 @@ import {
   type BiometricStatus,
 } from '@/services/biometrics';
 import { pinStorageService } from '@/services/pin-storage';
+
+const STARTUP_LOADER_MIN_MS = 1250;
+const UNLOCK_LOADER_MS = 1250;
 
 const DEFAULT_BIOMETRIC_STATUS: BiometricStatus = {
   supported: false,
@@ -70,15 +73,42 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     DEFAULT_AUTO_LOCK_POLICY,
   );
   const [isLocked, setIsLocked] = useState(false);
+  const [isUnlocking, setIsUnlocking] = useState(false);
   const [appState, setAppState] = useState<string>(AppState.currentState ?? 'active');
   const [isBiometricPromptActive, setIsBiometricPromptActive] = useState(false);
 
   const backgroundedAtMsRef = useRef<number | null>(null);
   const suppressAutoLockRef = useRef(false);
+  const unlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (unlockTimerRef.current) {
+        clearTimeout(unlockTimerRef.current);
+      }
+    };
+  }, []);
+
+  const finishUnlockWithLoader = useCallback(() => {
+    backgroundedAtMsRef.current = null;
+    resetStartupLoaderEpoch();
+    setIsUnlocking(true);
+    setIsLocked(false);
+    if (unlockTimerRef.current) {
+      clearTimeout(unlockTimerRef.current);
+    }
+    unlockTimerRef.current = setTimeout(() => {
+      unlockTimerRef.current = null;
+      setIsUnlocking(false);
+    }, UNLOCK_LOADER_MS);
+  }, []);
 
   useEffect(() => {
     let active = true;
-    Promise.all([pinStorageService.getStatus(), biometricsService.getStatus()])
+    const minDelay = new Promise<void>((resolve) => {
+      setTimeout(resolve, STARTUP_LOADER_MIN_MS);
+    });
+    Promise.all([pinStorageService.getStatus(), biometricsService.getStatus(), minDelay])
       .then(([pinStatus, bioStatus]) => {
         if (!active) return;
         setIsSupported(pinStatus.supported);
@@ -163,11 +193,10 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   const unlockWithPin = useCallback(async (pin: string): Promise<boolean> => {
     const ok = await pinStorageService.verifyPin(pin);
     if (ok) {
-      backgroundedAtMsRef.current = null;
-      setIsLocked(false);
+      finishUnlockWithLoader();
     }
     return ok;
-  }, []);
+  }, [finishUnlockWithLoader]);
 
   const unlockWithBiometrics = useCallback(async (): Promise<BiometricAuthOutcome> => {
     suppressAutoLockRef.current = true;
@@ -175,8 +204,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     try {
       const outcome = await biometricsService.authenticate('Unlock ARTHIKA');
       if (outcome.status === 'success') {
-        backgroundedAtMsRef.current = null;
-        setIsLocked(false);
+        finishUnlockWithLoader();
       } else if (outcome.status === 'unavailable') {
         const latest = await biometricsService.getStatus();
         setBiometricStatus(latest);
@@ -186,7 +214,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
       suppressAutoLockRef.current = false;
       setIsBiometricPromptActive(false);
     }
-  }, []);
+  }, [finishUnlockWithLoader]);
 
   const setupPin = useCallback(async (pin: string): Promise<void> => {
     const result = await pinStorageService.setupPin(pin);
@@ -309,6 +337,10 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
 
   if (!isHydrated) {
     return <AppStartupLoader />;
+  }
+
+  if (isUnlocking) {
+    return <AppStartupLoader caption="Unlocking your expenses" />;
   }
 
   if (isLocked && pinLength !== null) {
