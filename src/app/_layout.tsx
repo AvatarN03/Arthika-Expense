@@ -14,6 +14,7 @@ import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { AppUpdateChecker } from '@/components/app-update-checker';
 import { ThemedView } from '@/components/themed-view';
 import { ToastProvider } from '@/components/ui/toast';
 import { Colors } from '@/constants/theme';
@@ -99,6 +100,7 @@ function ThemedAppShell() {
                   }}
                 />
               </Stack>
+              <AppUpdateChecker />
             </ThemedView>
           </ToastProvider>
         </PrivacyProvider>

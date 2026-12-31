@@ -16,7 +16,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PinSetupModal, type PinFlowMode } from '@/components/security/pin-setup-modal';
 import { AboutLimitationsModal } from '@/components/settings/about-limitations-modal';
-import { AppUpdateModal } from '@/components/settings/app-update-modal';
+import {
+  AppUpdateModal,
+  type AppUpdateFeedback,
+} from '@/components/settings/app-update-modal';
 import { RestoreConfirmationModal } from '@/components/settings/restore-confirmation-modal';
 import { SettingRow } from '@/components/settings/setting-row';
 import {
@@ -43,6 +46,7 @@ import { useAppPreferences } from '@/contexts/app-preferences-context';
 import { usePrivacy } from '@/contexts/privacy-context';
 import { useDatabase } from '@/database/database-provider';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { createAppUpdateStateRepository } from '@/database/repositories/app-update-state';
 import { createBackupRepository } from '@/database/repositories/backup';
 import { createBudgetPreferencesRepository } from '@/database/repositories/budget-preferences';
 import {
@@ -178,6 +182,10 @@ export default function SettingsScreen() {
     () => createPaymentMethodPreferencesRepository(client),
     [client],
   );
+  const updateStateRepository = useMemo(
+    () => createAppUpdateStateRepository(client),
+    [client],
+  );
   const backupRepository = useMemo(() => createBackupRepository(client), [client]);
   const budgetRepository = useMemo(() => createBudgetPreferencesRepository(client), [client]);
   const emiRepository = useMemo(() => createEmiScheduleRepository(client), [client]);
@@ -229,6 +237,7 @@ export default function SettingsScreen() {
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdateRelease | null>(
     null,
   );
+  const [updateFeedback, setUpdateFeedback] = useState<AppUpdateFeedback | null>(null);
   const [isUpdatingBiometrics, setIsUpdatingBiometrics] = useState(false);
   const [isUpdatingAutoLock, setIsUpdatingAutoLock] = useState(false);
   const [isUpdatingTheme, setIsUpdatingTheme] = useState(false);
@@ -758,8 +767,20 @@ export default function SettingsScreen() {
     try {
       const result = await checkForAppUpdate(appVersion);
       if (result.status === 'update-available') {
+        await updateStateRepository
+          .recordCheckResult({
+            checkedAt: new Date().toISOString(),
+            latestRelease: result.release,
+          })
+          .catch(() => {});
         setAvailableUpdate(result.release);
       } else if (result.status === 'up-to-date') {
+        await updateStateRepository
+          .recordCheckResult({
+            checkedAt: new Date().toISOString(),
+            latestRelease: null,
+          })
+          .catch(() => {});
         showToast(`You're up to date (v${result.currentVersion}).`, 'positive');
       } else if (result.status === 'unconfigured') {
         showToast('Set expo.extra.githubRepo in app.json to enable update checks.', 'info');
@@ -1209,12 +1230,41 @@ export default function SettingsScreen() {
         visible={availableUpdate !== null}
         currentVersion={appVersion}
         release={availableUpdate}
+        required
         onDownload={(release) => {
+          setUpdateFeedback(null);
           void openAppUpdateDownload(release).catch(() => {
-            showToast('Unable to open the download link.', 'destructive');
+            setUpdateFeedback({
+              tone: 'destructive',
+              message: 'Unable to open the download link.',
+            });
           });
         }}
-        onClose={() => setAvailableUpdate(null)}
+        onExportBackup={() => {
+          if (isExportingBackup || isExportingCsv || isPickingBackup || isRestoringBackup) {
+            return;
+          }
+          setIsExportingBackup(true);
+          setUpdateFeedback(null);
+          void backupRepository
+            .exportDocument()
+            .then((doc) => backupExportService.exportBackup(doc))
+            .then((result) => {
+              setUpdateFeedback({ tone: 'positive', message: result.message });
+            })
+            .catch((cause: unknown) => {
+              setUpdateFeedback({
+                tone: 'destructive',
+                message:
+                  cause instanceof Error ? cause.message : 'Unable to export backup.',
+              });
+            })
+            .finally(() => {
+              setIsExportingBackup(false);
+            });
+        }}
+        isExportingBackup={isExportingBackup}
+        feedback={updateFeedback}
       />
       <ConfirmDialog
         visible={confirmRemoveBudgetOpen}

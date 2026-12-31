@@ -17,6 +17,7 @@ import {
   NOTIFICATION_CHANNEL_ID,
   buildNotificationIdentifier,
   createNotificationService,
+  type NotificationPermissionDetails,
   type NotificationPermissionState,
   type NotificationPlatformAdapter,
   type ScheduleAtInput,
@@ -29,6 +30,7 @@ import {
 export {
   NOTIFICATION_CHANNEL_ID,
   buildNotificationIdentifier,
+  type NotificationPermissionDetails,
   type NotificationPermissionState,
   type ScheduleAtInput,
   type ScheduleInSecondsInput,
@@ -94,6 +96,13 @@ function createExpoNotificationAdapter(): NotificationPlatformAdapter {
     async getPermissionStatus() {
       const response = await getPermissionsAsync();
       return mapPermissionStatus(response.status);
+    },
+    async getPermissionDetails() {
+      const response = await getPermissionsAsync();
+      return {
+        status: mapPermissionStatus(response.status),
+        canAskAgain: response.canAskAgain ?? response.status === PermissionStatus.UNDETERMINED,
+      };
     },
     async requestPermissionStatus() {
       const response = await requestPermissionsAsync({

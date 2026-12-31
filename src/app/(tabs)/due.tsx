@@ -1,5 +1,12 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddEmiForm } from '@/components/emis/add-emi-form';
@@ -77,7 +84,10 @@ import {
   cancelEmiScheduleReminders,
   rescheduleEmiSchedule,
 } from '@/services/emi-reminders';
-import { notificationService } from '@/services/notifications';
+import {
+  notificationService,
+  type NotificationPermissionDetails,
+} from '@/services/notifications';
 import { cancelPersonalReminderNotification } from '@/services/personal-reminders';
 import { syncAllRemindersFromData } from '@/services/reminder-sync';
 
@@ -176,6 +186,78 @@ export default function DueScreen() {
   const [scheduleSort, setScheduleSort] = useState<EmiSortOrder>('default');
   const [isSortMenuVisible, setSortMenuVisible] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [notificationPermission, setNotificationPermission] =
+    useState<NotificationPermissionDetails | null>(null);
+  const [isRequestingPermission, setIsRequestingPermission] = useState(false);
+  const hasAutoPromptedPermissionRef = useRef(false);
+
+  const ensureNotificationPermission = useCallback(
+    async (options?: {
+      autoPromptOnlyOnce?: boolean;
+      notifyIfDenied?: boolean;
+      syncInput?: {
+        schedules: EmiSchedule[];
+        sources: MoneySource[];
+        ledgerEntries: TransactionLedgerEntry[];
+        paidOccurrences: EmiPayment[];
+        preferences: ReminderPreferences;
+        personalReminders: PersonalReminder[];
+      };
+    }) => {
+      const details = await notificationService
+        .getPermissionDetails()
+        .catch((): NotificationPermissionDetails => ({
+          status: 'unsupported',
+          canAskAgain: false,
+        }));
+      setNotificationPermission(details);
+
+      if (details.status === 'granted' || details.status === 'unsupported') {
+        return details;
+      }
+
+      const canPrompt = details.status === 'undetermined' || details.canAskAgain;
+      if (canPrompt && (!options?.autoPromptOnlyOnce || !hasAutoPromptedPermissionRef.current)) {
+        if (options?.autoPromptOnlyOnce) {
+          hasAutoPromptedPermissionRef.current = true;
+        }
+        await notificationService.requestPermissions().catch(() => 'unsupported' as const);
+        const updated = await notificationService
+          .getPermissionDetails()
+          .catch((): NotificationPermissionDetails => ({
+            status: 'unsupported',
+            canAskAgain: false,
+          }));
+        setNotificationPermission(updated);
+        if (updated.status === 'granted' && options?.syncInput) {
+          void syncAllRemindersFromData({
+            schedules: options.syncInput.schedules,
+            sources: options.syncInput.sources.filter((item) => !item.isArchived),
+            ledgerEntries: options.syncInput.ledgerEntries,
+            paidOccurrences: options.syncInput.paidOccurrences,
+            preferences: options.syncInput.preferences,
+            redactAmounts: redactReminderAmounts,
+            personalReminders: options.syncInput.personalReminders,
+          }).catch(() => {});
+        } else if (updated.status === 'denied' && options?.notifyIfDenied) {
+          showToast(
+            'Notifications are off. Tap "Open settings" on the Due tab to enable alerts.',
+            'info',
+          );
+        }
+        return updated;
+      }
+
+      if (options?.notifyIfDenied && details.status === 'denied') {
+        showToast(
+          'Notifications are off. Tap "Open settings" on the Due tab to enable alerts.',
+          'info',
+        );
+      }
+      return details;
+    },
+    [redactReminderAmounts, showToast],
+  );
 
   const loadEmisData = useCallback(
     (isCancelled?: () => boolean) => {
@@ -197,6 +279,32 @@ export default function DueScreen() {
           setPersonalReminders(reminderList);
           setLoadError(null);
           const activeSourceList = sourceList.filter((item) => !item.isArchived);
+          const hasAlertsConfigured =
+            (prefs.emiRemindersEnabled && emiList.some((item) => item.status === 'active')) ||
+            reminderList.some((item) => item.status === 'open' && item.notifyEnabled) ||
+            prefs.shortfallAlertsEnabled;
+
+          if (hasAlertsConfigured) {
+            void ensureNotificationPermission({
+              autoPromptOnlyOnce: true,
+              syncInput: {
+                schedules: emiList,
+                sources: sourceList,
+                ledgerEntries: entries,
+                paidOccurrences: payments,
+                preferences: prefs,
+                personalReminders: reminderList,
+              },
+            });
+          } else {
+            void notificationService
+              .getPermissionDetails()
+              .then((details) => {
+                if (!isCancelled?.()) setNotificationPermission(details);
+              })
+              .catch(() => {});
+          }
+
           void syncAllRemindersFromData({
             schedules: emiList,
             sources: activeSourceList,
@@ -224,6 +332,7 @@ export default function DueScreen() {
       preferencesRepository,
       reminderRepository,
       redactReminderAmounts,
+      ensureNotificationPermission,
     ],
   );
 
@@ -421,10 +530,7 @@ export default function DueScreen() {
   async function handleCreate(input: CreateEmiSchedule) {
     const created = await emiRepository.create(input);
     if (reminderPrefs.emiRemindersEnabled) {
-      const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
-      if (status === 'undetermined') {
-        await notificationService.requestPermissions().catch(() => 'unsupported' as const);
-      }
+      await ensureNotificationPermission({ notifyIfDenied: true });
     }
     void rescheduleEmiSchedule({
       schedule: created,
@@ -506,10 +612,7 @@ export default function DueScreen() {
       showToast('Reminder added.', 'positive');
     }
     if (input.notifyEnabled) {
-      const status = await notificationService.getPermissionStatus().catch(() => 'unsupported' as const);
-      if (status === 'undetermined') {
-        await notificationService.requestPermissions().catch(() => 'unsupported' as const);
-      }
+      await ensureNotificationPermission({ notifyIfDenied: true });
     }
     notifyDataChanged();
     await refresh();
@@ -700,6 +803,76 @@ export default function DueScreen() {
               />
             ))}
           </ScrollView>
+
+          {notificationPermission !== null &&
+            notificationPermission.status !== 'granted' &&
+            notificationPermission.status !== 'unsupported' &&
+            ((reminderPrefs.emiRemindersEnabled &&
+              schedules.some((item) => item.status === 'active')) ||
+              personalReminders.some(
+                (item) => item.status === 'open' && item.notifyEnabled,
+              ) ||
+              reminderPrefs.shortfallAlertsEnabled) && (
+              <Card
+                style={[
+                  styles.permissionBanner,
+                  {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: theme.warning,
+                  },
+                ]}>
+                <View style={styles.permissionBannerRow}>
+                  <AppIcon name="bell" size={18} colorKey="warning" />
+                  <View style={styles.permissionBannerText}>
+                    <ThemedText type="smallBold">Notifications are off</ThemedText>
+                    <ThemedText type="label" themeColor="textSecondary">
+                      Enable notifications to get alerts for your due EMIs and reminders.
+                    </ThemedText>
+                  </View>
+                </View>
+                <Button
+                  label={
+                    notificationPermission.status === 'undetermined' ||
+                    notificationPermission.canAskAgain
+                      ? isRequestingPermission
+                        ? 'Requesting…'
+                        : 'Turn on notifications'
+                      : 'Open settings'
+                  }
+                  variant="secondary"
+                  disabled={isRequestingPermission}
+                  onPress={() => {
+                    if (
+                      notificationPermission.status === 'undetermined' ||
+                      notificationPermission.canAskAgain
+                    ) {
+                      setIsRequestingPermission(true);
+                      void ensureNotificationPermission({
+                        notifyIfDenied: true,
+                        syncInput: {
+                          schedules,
+                          sources,
+                          ledgerEntries,
+                          paidOccurrences: emiPayments,
+                          preferences: reminderPrefs,
+                          personalReminders,
+                        },
+                      })
+                        .then((updated) => {
+                          if (updated.status === 'granted') {
+                            showToast('Notifications enabled.', 'positive');
+                          }
+                        })
+                        .finally(() => setIsRequestingPermission(false));
+                    } else {
+                      void Linking.openSettings().catch(() => {
+                        showToast('Unable to open device settings.', 'destructive');
+                      });
+                    }
+                  }}
+                />
+              </Card>
+            )}
 
           {showEmiSection && (
             <ShortfallWarningsCard
@@ -1288,6 +1461,20 @@ const styles = StyleSheet.create({
   },
   caughtUpCard: {
     paddingVertical: Spacing.three,
+  },
+  permissionBanner: {
+    gap: Spacing.two + 2,
+    borderWidth: 1,
+  },
+  permissionBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two + 2,
+  },
+  permissionBannerText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   inlineAction: {
     minHeight: 28,

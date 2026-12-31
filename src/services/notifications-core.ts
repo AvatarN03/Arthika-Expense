@@ -14,6 +14,11 @@ export type NotificationPermissionState =
   | 'undetermined'
   | 'unsupported';
 
+export type NotificationPermissionDetails = {
+  status: NotificationPermissionState;
+  canAskAgain: boolean;
+};
+
 export type NotificationContentPayload = {
   title: string;
   body: string;
@@ -59,6 +64,10 @@ export type NotificationPlatformAdapter = {
   configureForegroundHandler: () => void;
   ensureAndroidChannel: () => Promise<void>;
   getPermissionStatus: () => Promise<Exclude<NotificationPermissionState, 'unsupported'>>;
+  getPermissionDetails?: () => Promise<{
+    status: Exclude<NotificationPermissionState, 'unsupported'>;
+    canAskAgain: boolean;
+  }>;
   requestPermissionStatus: () => Promise<Exclude<NotificationPermissionState, 'unsupported'>>;
   scheduleDateNotification: (input: {
     identifier: string;
@@ -128,10 +137,28 @@ export function createNotificationService(adapter: NotificationPlatformAdapter) 
     return ensureReady();
   }
 
+  async function getPermissionDetails(): Promise<NotificationPermissionDetails> {
+    if (!isSupported()) {
+      return { status: 'unsupported', canAskAgain: false };
+    }
+    adapter.configureForegroundHandler();
+    if (adapter.platform === 'android') {
+      await adapter.ensureAndroidChannel();
+    }
+    if (adapter.getPermissionDetails) {
+      return adapter.getPermissionDetails();
+    }
+    const status = await adapter.getPermissionStatus();
+    return { status, canAskAgain: status === 'undetermined' };
+  }
+
   async function requestPermissions(): Promise<NotificationPermissionState> {
-    const current = await ensureReady();
-    if (current === 'unsupported' || current === 'granted') {
-      return current;
+    const current = await getPermissionDetails();
+    if (current.status === 'unsupported' || current.status === 'granted') {
+      return current.status;
+    }
+    if (!current.canAskAgain && current.status === 'denied') {
+      return current.status;
     }
     return adapter.requestPermissionStatus();
   }
@@ -262,6 +289,7 @@ export function createNotificationService(adapter: NotificationPlatformAdapter) 
     isSupported,
     ensureReady,
     getPermissionStatus,
+    getPermissionDetails,
     requestPermissions,
     scheduleAt,
     scheduleInSeconds,

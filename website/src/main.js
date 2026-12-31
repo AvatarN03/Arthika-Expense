@@ -299,6 +299,16 @@ const versionMenu = document.getElementById('version-select-list');
 
 const FALLBACK_RELEASES = [
   {
+    version: 'v1.5.0',
+    url: 'https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.5.0/ARTHIKA-v1.5.0.apk',
+    publishedAt: null,
+  },
+  {
+    version: 'v1.4.0',
+    url: 'https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.4.0/ARTHIKA-v1.4.0.apk',
+    publishedAt: null,
+  },
+  {
     version: 'v1.3.0',
     url: 'https://github.com/AvatarN03/Arthika-Expense/releases/download/v1.3.0/ARTHIKA-v1.3.0.apk',
     publishedAt: null,
